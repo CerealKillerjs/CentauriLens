@@ -123,7 +123,7 @@ Expect worse results with very small text, decorative fonts or busy backgrounds.
 - Text is recognised on your computer.
 - Translating sends only the recognised text to Google Translate.
 - Asking for information sends the selected image to Google Lens. The panel is a small web view with its own cookies, separate from your browser, so Google may show its consent notice the first time. Its data is in `%LOCALAPPDATA%\CentauriLens\WebView` (on Linux, `~/.config/CentauriLens/web` and `~/.cache/CentauriLens`).
-- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. Only your settings and the panel's data are. The settings are in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
+- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. The only things saved are the panel's data and your settings, which are in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
 
 Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
 
