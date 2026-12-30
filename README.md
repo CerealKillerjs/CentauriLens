@@ -13,9 +13,15 @@
 
 **Press a key, select any part of your Windows screen, then search it with Google Lens or translate it on the spot.**
 
-![Eight lines in eight languages, and the same lines translated into Spanish in place](docs/captura.png)
+**1. Press `F7` and select an area**
 
-*Top: Russian, Hindi, Korean, Arabic, Thai, Greek, Chinese and Vietnamese in one capture. Bottom: the same capture after pressing `T`.*
+![A Japanese web page with its text selected and the toolbar below the selection](docs/select.png)
+
+**2. Press `T` and read it in your language**
+
+![The same page with the selected text replaced by its English translation](docs/translate.png)
+
+*Demo page made for this README. The screenshots were taken running the app under Wine, so fonts look slightly different on Windows.*
 
 ## What it does
 
@@ -27,7 +33,11 @@ It stays in the notification area until you press `F7`. The screen freezes, you 
 - **Translate:** the translation is drawn over the original text, in the same place.
 - **Copy:** the recognised text, the translation or the image goes to the clipboard.
 
-It translates into the 249 languages offered by Google Translate, and works out by itself which of their 31 scripts it is looking at. One capture can mix several.
+It translates into the 249 languages offered by Google Translate, and works out by itself which of their 31 scripts it is looking at. One capture can mix several:
+
+![Eight lines in eight languages, and the same lines translated into Spanish in place](docs/captura.png)
+
+*Top: Russian, Hindi, Korean, Arabic, Thai, Greek, Chinese and Vietnamese in one capture. Bottom: the same capture after pressing `T`.*
 
 ## Install
 
@@ -71,13 +81,13 @@ flowchart LR
    | `latin_ext_rec.onnx`, trained for this project | African languages with extra Latin letters, such as Yoruba, Igbo, Ewe and Bambara |
    | `rare_rec.onnx`, trained for this project | Tifinagh, N'Ko, Meitei, Thaana (Dhivehi) and Shan |
 
-4. **Translate and draw.** Lines are joined into paragraphs so that sentences are translated whole. The result is painted over the original text.
+4. **Translate and draw.** Lines that sit close together are joined into paragraphs, so that their sentences are translated whole. The result is painted over the original text.
 
 ### Accuracy
 
 Reading was measured in 47 languages, with one clean, computer-rendered page of the Universal Declaration of Human Rights in each. Most had fewer than 4% of characters wrong. The weakest were Yiddish and Yoruba (about 7%), and Shan and Sinhala (about 5%). The remaining languages were not measured one by one.
 
-Expect worse results with very small text, decorative fonts or busy backgrounds. Handwriting and vertical text may not work.
+Expect worse results with very small text, decorative fonts or busy backgrounds. Handwriting and vertical text may not work. Paragraphs with very wide line spacing are translated line by line, which gives poorer translations.
 
 ## Privacy
 
@@ -132,6 +142,7 @@ Contributions are welcome, and you don't need to write code to help.
 - Test on several monitors, or with different display scaling.
 - Improve Yiddish, Yoruba, Shan or Sinhala.
 - Support vertical text.
+- Join paragraphs with wide line spacing (`Core/Layout.cs`).
 - Make the training scripts easier to run: they still contain paths from the machine where they were written.
 
 ## Third-party components
