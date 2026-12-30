@@ -6,21 +6,23 @@ Queda un icono junto al reloj. No necesita instalar nada más (Windows 10/11 de 
 
 Uso
   F7                  congela la pantalla; arrastra para elegir una zona
-  Enter o B           buscar en Google Lens (se abre en tu navegador)
+  Enter, B o I        información: un panel con lo que Google Lens sabe del recorte
   T                   traducir encima de la imagen; otra vez T: ver original
   C                   copiar el texto (o la traducción)
   Ctrl+C              copiar la imagen
   Esc                 salir      Clic derecho: elegir otra zona
 
 Si F7 está ocupada, usa la primera tecla F libre y te avisa.
-Clic derecho en el icono: cambiar tecla, idioma de destino e iniciar con Windows.
+Clic derecho en el icono: cambiar tecla, idioma de destino (con buscador) e iniciar con Windows.
+El panel de información usa WebView2, que ya viene en Windows 11 y casi todos los Windows 10. Si falta,
+se abre el navegador. La primera vez, Google puede mostrar en el panel su aviso de cookies.
 
 Privacidad
   El texto se reconoce en tu PC. Al traducir se envía solo el texto a Google Translate.
-  Al buscar se envía el recorte a Google Lens. No se guarda ninguna imagen en disco.
+  Al pedir información se envía el recorte a Google Lens. No se guarda ninguna imagen en disco.
 
 Idiomas: lee y traduce los 249 de Google Traductor, en sus 31 alfabetos, y detecta solo cuál es.
 El texto manuscrito o en vertical puede fallar.
 
 Componentes: .NET, ONNX Runtime y SkiaSharp (MIT); RapidOcrNet, PP-OCR, Tesseract y sus modelos
-(Apache-2.0); Leptonica (BSD-2-Clause); entorno de Visual C++ (redistribuible de Microsoft).
+(Apache-2.0); Leptonica (BSD-2-Clause); WebView2 (BSD-3-Clause); entorno de Visual C++ (redistribuible de Microsoft).

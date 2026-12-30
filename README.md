@@ -11,9 +11,10 @@
 [![RapidOcrNet 4.2.0](https://img.shields.io/badge/RapidOcrNet-4.2.0-004880?logo=nuget)](https://www.nuget.org/packages/RapidOcrNet/4.2.0)
 [![Tesseract 5.2.0](https://img.shields.io/badge/Tesseract-5.2.0-004880?logo=nuget)](https://www.nuget.org/packages/Tesseract/5.2.0)
 [![ONNX Runtime 1.29.0](https://img.shields.io/badge/ONNX%20Runtime-1.29.0-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
+[![WebView2 1.0.4443.33](https://img.shields.io/badge/WebView2-1.0.4443.33-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33)
 [![SkiaSharp 3.119.1](https://img.shields.io/badge/SkiaSharp-3.119.1-004880?logo=nuget)](https://www.nuget.org/packages/SkiaSharp/3.119.1)
 
-**Press a key, select any part of your screen, then search it with Google Lens or translate it on the spot.**
+**Press a key, select any part of your screen, then see what it is or translate it on the spot, without opening your browser.**
 
 **1. Press `F7` and select an area**
 
@@ -31,7 +32,7 @@ Some text on your screen can't be selected: a video, a game, a scanned PDF, an i
 
 It stays in the notification area until you press `F7`. The screen freezes, you drag a rectangle, and you choose:
 
-- **Search:** your browser opens Google Lens with that part of the screen.
+- **Information:** a panel opens next to the selection with what Google Lens knows about it: what it is, an explanation and similar results. Links open in the same panel, and one button moves the search to your browser.
 - **Translate:** the translation is drawn over the original text, in the same place.
 - **Copy:** the recognised text, the translation or the image goes to the clipboard.
 
@@ -52,6 +53,8 @@ It installs for your user only, so it doesn't ask for administrator rights. You 
 
 If you'd rather not install anything, download the file ending in `portable.zip`, unzip it anywhere and open `CentauriLens.exe`.
 
+The information panel uses Microsoft Edge WebView2, which Windows 11 and nearly every Windows 10 already include; without it, results open in your browser.
+
 The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
 
 ### Linux
@@ -70,7 +73,7 @@ How the hotkey and the capture work depends on your desktop:
 | KDE Plasma on Wayland | Plasma asks you to choose or confirm the key | Plasma may ask for permission |
 | Sway, Hyprland and others | Bind a key to `centaurilens --capturar` in your desktop's settings | Desktop portal, or `grim` if it is installed |
 
-If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. If your desktop doesn't show tray icons, CentauriLens tells you when it starts; press `O` during a capture, or run `centaurilens --opciones`, to open the options. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
+If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. The information panel needs WebKitGTK (`libwebkit2gtk-4.1-0` on Debian and Ubuntu, installed with the `.deb`); without it, results open in your browser. On X11 desktops without modern tray icons, such as some XFCE setups, CentauriLens uses the classic system tray. If your desktop doesn't show tray icons, CentauriLens tells you when it starts; press `O` during a capture, or run `centaurilens --opciones`, to open the options. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
 
 The interface is currently in Spanish only.
 
@@ -79,19 +82,19 @@ The interface is currently in Spanish only.
 | Key | Action |
 |---|---|
 | `F7` | Freeze the screen, then drag to select an area |
-| `Enter` or `B` | Search with Google Lens |
+| `Enter`, `B` or `I` | Show or hide the information panel |
 | `T` | Translate in place; press again to see the original |
 | `C` | Copy the text, or the translation if it is showing |
 | `Ctrl+C` | Copy the image |
 | `Esc` | Close |
 
-If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*) or start it with Windows (*Iniciar con Windows*).
+If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*, with a search box) or start it with Windows (*Iniciar con Windows*).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Selected area] -->|Search| B[Your browser] --> C[Google Lens]
+    A[Selected area] -->|Information| B[Panel in the capture] --> C[Google Lens]
     A -->|Translate| D[Find the lines] --> E[Identify the script] --> F[Read the text] --> G[Group into paragraphs] --> H[Google Translate] --> I[Draw over the original]
 ```
 
@@ -119,8 +122,8 @@ Expect worse results with very small text, decorative fonts or busy backgrounds.
 
 - Text is recognised on your computer.
 - Translating sends only the recognised text to Google Translate.
-- Searching sends the selected image to Google Lens through your browser.
-- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. Only your settings are, in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
+- Asking for information sends the selected image to Google Lens. The panel is a small web view with its own cookies, separate from your browser, so Google may show its consent notice the first time. Its data is in `%LOCALAPPDATA%\CentauriLens\WebView` (on Linux, `~/.config/CentauriLens/web` and `~/.cache/CentauriLens`).
+- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. Only your settings and the panel's data are. The settings are in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
 
 Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
 
@@ -196,5 +199,7 @@ The components below keep their own licences.
 | RapidOcrNet, PP-OCR models from PaddleOCR / RapidOCR | Apache-2.0 |
 | Tesseract, tessdata_fast, indic-ocr/tessdata | Apache-2.0 |
 | Leptonica | BSD-2-Clause |
+| Avalonia WebView | MIT |
+| Microsoft WebView2 SDK | BSD-3-Clause |
 | NSIS (installer) | zlib/libpng |
 | Visual C++ runtime | Microsoft redistributable |

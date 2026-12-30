@@ -240,11 +240,11 @@ sealed class OverlayForm : Form
         Controls.Add(panel);
         LayoutTools();
         try { await panel.LoadAsync(LensUrl()); }
-        catch (Exception e)
+        catch (Exception)
         {
             if (panel != _info || IsDisposed) return; // se ha cerrado mientras cargaba
             CloseInfo();
-            SetStatus("No se pudo mostrar la información: " + e.Message);
+            OpenBrowser(null); // el motor web de Windows no ha arrancado
         }
     }
 

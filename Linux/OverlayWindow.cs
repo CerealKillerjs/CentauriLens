@@ -247,7 +247,7 @@ sealed class OverlayWindow : Window
                 else { _showOriginal = !_showOriginal; LayoutTools(); }
                 break;
             case "lang": ShowLanguages(); break;
-            case "options": OpenMenu(id, OptionsMenu()); break;
+            case "options": ShowOptions(); break;
             case "copy": _ = CopyTextAsync(); break;
             case "image": _ = CopyImageAsync(); break;
             case "close": CloseAll(); break;
@@ -267,7 +267,11 @@ sealed class OverlayWindow : Window
         _menu.Open(_surface);
     }
 
-    public void ShowOptions() => OpenMenu("options", OptionsMenu());
+    public void ShowOptions()
+    {
+        CloseInfo(); // la página se pinta siempre por delante y taparía el menú
+        OpenMenu("options", OptionsMenu());
+    }
 
     void Reset()
     {

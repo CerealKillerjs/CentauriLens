@@ -60,7 +60,6 @@ sealed class InfoPanel : Panel
         head.Controls.AddRange([title, _back, open, Make("✕", "Cerrar información", S(44), DockStyle.Right, () => CloseRequested?.Invoke())]);
         _wait = new Label { Text = "Buscando información…", Font = _font, ForeColor = Color.White, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
         _web.Dock = DockStyle.Fill;
-        _web.DefaultBackgroundColor = Back;
         // El teclado lo tiene la página: Esc llega por aquí y no por la ventana de recorte.
         _web.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { e.Handled = true; ExitRequested?.Invoke(); } };
         Controls.AddRange([_web, _wait, head]);
