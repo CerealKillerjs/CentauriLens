@@ -1,60 +1,145 @@
 # CentauriLens
 
-Recorta cualquier zona de la pantalla de Windows con una tecla para **buscarla en Google Lens** o **traducirla al momento**, encima del texto original.
+[![Version](https://img.shields.io/github/v/release/CerealKillerjs/CentauriLens?label=version)](https://github.com/CerealKillerjs/CentauriLens/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/CerealKillerjs/CentauriLens/total)](https://github.com/CerealKillerjs/CentauriLens/releases)
+![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
+[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](#contributing)
 
-![Traducción sobre la propia pantalla](docs/captura.png)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![RapidOcrNet 4.2.0](https://img.shields.io/badge/RapidOcrNet-4.2.0-004880?logo=nuget)](https://www.nuget.org/packages/RapidOcrNet/4.2.0)
+[![Tesseract 5.2.0](https://img.shields.io/badge/Tesseract-5.2.0-004880?logo=nuget)](https://www.nuget.org/packages/Tesseract/5.2.0)
+[![ONNX Runtime 1.29.0](https://img.shields.io/badge/ONNX%20Runtime-1.29.0-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
+[![SkiaSharp 3.119.1](https://img.shields.io/badge/SkiaSharp-3.119.1-004880?logo=nuget)](https://www.nuget.org/packages/SkiaSharp/3.119.1)
 
-## Descargar
+**Press a key, select any part of your Windows screen, then search it with Google Lens or translate it on the spot.**
 
-Baja `CentauriLens-1.1.zip` de [Releases](../../releases/latest), descomprímelo y abre `CentauriLens.exe`. No hay que instalar nada (Windows 10/11 de 64 bits). El programa no está firmado, así que Windows puede avisar la primera vez: "Más información" → "Ejecutar de todas formas".
+![Eight lines in eight languages, and the same lines translated into Spanish in place](docs/captura.png)
 
-## Uso
+*Top: Russian, Hindi, Korean, Arabic, Thai, Greek, Chinese and Vietnamese in one capture. Bottom: the same capture after pressing `T`.*
 
-| Tecla | Acción |
+## What it does
+
+Some text on your screen can't be selected: a video, a game, a scanned PDF, an image, an app in a language you don't read. CentauriLens works on the pixels, so it doesn't matter which program is showing them.
+
+It stays in the notification area until you press `F7`. The screen freezes, you drag a rectangle, and you choose:
+
+- **Search:** your browser opens Google Lens with that part of the screen.
+- **Translate:** the translation is drawn over the original text, in the same place.
+- **Copy:** the recognised text, the translation or the image goes to the clipboard.
+
+It translates into the 249 languages offered by Google Translate, and works out by itself which of their 31 scripts it is looking at. One capture can mix several.
+
+## Install
+
+1. Download `CentauriLens-1.1.zip` from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest).
+2. Unzip it anywhere and open `CentauriLens.exe`.
+
+There is nothing else to install. The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
+
+The interface is currently in Spanish only.
+
+## Use
+
+| Key | Action |
 |---|---|
-| `F7` | Congela la pantalla; arrastra para elegir una zona |
-| `Enter` o `B` | Buscar en Google Lens, en tu navegador |
-| `T` | Traducir encima; otra vez, ver el original |
-| `C` | Copiar el texto o la traducción |
-| `Ctrl+C` | Copiar la imagen |
-| `Esc` | Salir |
+| `F7` | Freeze the screen, then drag to select an area |
+| `Enter` or `B` | Search with Google Lens |
+| `T` | Translate in place; press again to see the original |
+| `C` | Copy the text, or the translation if it is showing |
+| `Ctrl+C` | Copy the image |
+| `Esc` | Close |
 
-Si `F7` está ocupada usa la primera tecla F libre. Con clic derecho en el icono junto al reloj se cambian la tecla y el idioma, y se activa el inicio con Windows.
+If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*) or start it with Windows (*Iniciar con Windows*).
 
-## Idiomas
+## How it works
 
-Traduce a los 249 idiomas de Google Traductor y reconoce sus 31 alfabetos sin tener que indicar cuál es: latino, cirílico, griego, árabe, hebreo, chino y japonés, coreano, devanagari, bengalí, tamil, telugu, tailandés, jemer, birmano, tibetano, etíope, silabario inuktitut, tifinagh, n'ko, ol chiki, meitei y otros.
+```mermaid
+flowchart LR
+    A[Selected area] -->|Search| B[Your browser] --> C[Google Lens]
+    A -->|Translate| D[Find the lines] --> E[Identify the script] --> F[Read the text] --> G[Group into paragraphs] --> H[Google Translate] --> I[Draw over the original]
+```
 
-La precisión varía con el alfabeto, el tamaño de la letra y el tipo de letra. El texto manuscrito y el escrito en vertical pueden fallar.
+1. **Find the lines.** A PP-OCRv6 model locates the text. Thaana and Shan lines are then separated again by a method of our own, because the model breaks them up.
+2. **Identify the script.** A small neural network trained for this project (`script.onnx`) chooses among 31 scripts for each line.
+3. **Read the text.** Each script goes to the reader that suits it:
 
-## Privacidad
+   | Reader | Used for |
+   |---|---|
+   | PP-OCRv6 | Latin, Chinese and Japanese |
+   | PP-OCRv5 | Korean |
+   | Tesseract | Vietnamese, Cyrillic, Greek, Arabic, Hebrew, the Indic scripts, Thai, Ethiopic and others |
+   | `latin_ext_rec.onnx`, trained for this project | African languages with extra Latin letters, such as Yoruba, Igbo, Ewe and Bambara |
+   | `rare_rec.onnx`, trained for this project | Tifinagh, N'Ko, Meitei, Thaana (Dhivehi) and Shan |
 
-- El texto se lee en tu equipo.
-- Al traducir se envía a Google Translate solo el texto.
-- Al buscar se envía el recorte a Google Lens desde tu navegador.
-- No se guarda ninguna imagen en disco.
+4. **Translate and draw.** Lines are joined into paragraphs so that sentences are translated whole. The result is painted over the original text.
 
-La búsqueda y la traducción usan accesos web de Google que no son una API oficial: podrían cambiar o limitar el número de peticiones. Este proyecto no tiene relación con Google.
+### Accuracy
 
-## Compilar
+Reading was measured in 47 languages, with one clean, computer-rendered page of the Universal Declaration of Human Rights in each. Most had fewer than 4% of characters wrong. The weakest were Yiddish and Yoruba (about 7%), and Shan and Sinhala (about 5%). The remaining languages were not measured one by one.
 
-Con el SDK de .NET 10:
+Expect worse results with very small text, decorative fonts or busy backgrounds. Handwriting and vertical text may not work.
+
+## Privacy
+
+- Text is recognised on your computer.
+- Translating sends only the recognised text to Google Translate.
+- Searching sends the selected image to Google Lens through your browser.
+- Captures are never saved to disk. Only your settings are, in `%APPDATA%\CentauriLens\config.json`.
+
+Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
+
+## Build from source
+
+You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The models are included in the repository.
 
 ```
+git clone https://github.com/CerealKillerjs/CentauriLens.git
+cd CentauriLens
 dotnet publish App -c Release -o CentauriLens
 ```
 
-- `Core/`: lectura de texto, detección del alfabeto, párrafos, traducción y envío a Lens.
-- `App/`: icono de bandeja, tecla global y pantalla de recorte (WinForms).
-- `Tests/`: `dotnet run --project Tests imagen.png` muestra la lectura y la traducción de una captura.
-- `entrenamiento/`: cómo se entrenaron los modelos propios (`script.onnx`, `rare_rec.onnx` y `latin_ext_rec.onnx`).
+To see what the reader gets from an image, and its Spanish translation, without opening the app:
 
-## Componentes de terceros
+```
+dotnet run --project Tests -- image.png
+```
 
-| Componente | Licencia |
+| Folder | Contents |
+|---|---|
+| `App/` | Tray icon, global hotkey and capture screen (WinForms) |
+| `Core/` | Text recognition, paragraph grouping, translation and Google Lens |
+| `Core/models/` | Recognition models |
+| `Tests/` | Command-line tool for checking recognition |
+| `entrenamiento/` | Python scripts used to train and measure our own models |
+
+## Contributing
+
+Contributions are welcome, and you don't need to write code to help.
+
+**Report a problem.** [Open an issue](https://github.com/CerealKillerjs/CentauriLens/issues/new) with your Windows version, the steps to reproduce it and what you expected. If text is misread, attach the image, the language and the correct text. Issues are public, so check that the image shows nothing private.
+
+**Send a change.**
+
+1. For anything large, open an issue first so we can agree on the approach.
+2. Fork the repository and create a branch from `main`.
+3. Make one focused change. Code comments are in Spanish; English is fine too.
+4. Check that the app builds and try it on Windows. If you touched recognition, run `Tests` on a few images in different scripts and include the before and after.
+5. Open a pull request that explains what changed and why.
+
+**Good places to start:**
+
+- Translate the interface into English and other languages.
+- Test on several monitors, or with different display scaling.
+- Improve Yiddish, Yoruba, Shan or Sinhala.
+- Support vertical text.
+- Make the training scripts easier to run: they still contain paths from the machine where they were written.
+
+## Third-party components
+
+| Component | Licence |
 |---|---|
 | .NET, ONNX Runtime, SkiaSharp | MIT |
-| RapidOcrNet, modelos PP-OCR de PaddleOCR / RapidOCR | Apache-2.0 |
+| RapidOcrNet, PP-OCR models from PaddleOCR / RapidOCR | Apache-2.0 |
 | Tesseract, tessdata_fast, indic-ocr/tessdata | Apache-2.0 |
 | Leptonica | BSD-2-Clause |
-| Entorno de ejecución de Visual C++ | Redistribuible de Microsoft |
+| Visual C++ runtime | Microsoft redistributable |
