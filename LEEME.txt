@@ -1,6 +1,7 @@
 CENTAURILENS
 
-Instalar: descomprime la carpeta donde quieras y abre CentauriLens.exe.
+Si has usado el instalador, ya está todo listo.
+Versión portátil: descomprime la carpeta donde quieras y abre CentauriLens.exe.
 Queda un icono junto al reloj. No necesita instalar nada más (Windows 10/11 de 64 bits).
 
 Uso

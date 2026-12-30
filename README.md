@@ -45,10 +45,14 @@ It translates into the 249 languages offered by Google Translate, and works out 
 
 ### Windows
 
-1. Download the CentauriLens zip file from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest).
-2. Unzip it anywhere and open `CentauriLens.exe`.
+1. Download the file ending in `Setup.exe` from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest) and open it.
+2. Leave **Start with Windows** ticked if you want the capture key ready as soon as you sign in.
 
-There is nothing else to install. The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
+It installs for your user only, so it doesn't ask for administrator rights. You can remove it from Windows Settings like any other app. To update, run the newer installer: your settings are kept.
+
+If you'd rather not install anything, download the file ending in `portable.zip`, unzip it anywhere and open `CentauriLens.exe`.
+
+The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
 
 ### Linux
 
@@ -130,6 +134,12 @@ cd CentauriLens
 dotnet publish App -c Release -o CentauriLens
 ```
 
+To create the installer and the portable zip in `dist/`, you also need Python 3 and [NSIS 3](https://nsis.sourceforge.io/) on your PATH:
+
+```
+python installer/build.py
+```
+
 On Linux, `dotnet run --project Linux` opens the app and `Linux/empaquetar.sh` creates the `.deb` and the AppImage. The Tesseract libraries in `Linux/nativas/` are built by `compilar.sh`, in the same folder.
 
 To see what the reader gets from an image, and its Spanish translation, without opening the app:
@@ -144,6 +154,7 @@ dotnet run --project Tests -- image.png
 | `Linux/` | The same for Linux (Avalonia, X11 and desktop portals), with its packaging |
 | `Core/` | Text recognition, paragraph grouping, translation and Google Lens |
 | `Core/models/` | Recognition models |
+| `installer/` | Windows installer |
 | `Tests/` | Command-line tool for checking recognition |
 | `entrenamiento/` | Python scripts used to train and measure our own models |
 
@@ -185,4 +196,5 @@ The components below keep their own licences.
 | RapidOcrNet, PP-OCR models from PaddleOCR / RapidOCR | Apache-2.0 |
 | Tesseract, tessdata_fast, indic-ocr/tessdata | Apache-2.0 |
 | Leptonica | BSD-2-Clause |
+| NSIS (installer) | zlib/libpng |
 | Visual C++ runtime | Microsoft redistributable |
