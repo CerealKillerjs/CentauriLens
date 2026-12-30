@@ -11,7 +11,7 @@ sealed class TrayApp : ApplicationContext
     readonly OcrEngine _ocr = new();
     readonly NotifyIcon _tray;
     readonly HotkeyWindow _hotkeys;
-    readonly ToolStripMenuItem _capture = new("Capturar"), _keys = new("Tecla de captura"), _langs = new("Traducir a"), _login = new("Iniciar con Windows");
+    readonly ToolStripMenuItem _capture = new("Capturar"), _keys = new("Tecla de captura"), _langs = new("Traducir a…"), _login = new("Iniciar con Windows");
     readonly RegisteredWaitHandle _wait;
     Keys _active = Keys.None;
     OverlayForm? _overlay;
@@ -31,19 +31,19 @@ sealed class TrayApp : ApplicationContext
         foreach (var k in Candidates.OrderBy(k => k))
             _keys.DropDownItems.Add(new ToolStripMenuItem(k.ToString(), null, (_, _) => ChooseKey(k)) { Tag = k });
 
-        _langs.DropDownItems.Add(""); // se rellena al abrir el menú
+        _langs.Click += (_, _) => LanguagePicker.Window(_settings.TargetLang, code =>
+        {
+            _settings.TargetLang = code;
+            _settings.Save();
+            Notify($"Se traducirá a {Settings.LangName(code).ToLower()}.");
+        }).Show();
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([_capture, new ToolStripSeparator(), _keys, _langs, _login, new ToolStripSeparator(),
             new ToolStripMenuItem("Salir", null, (_, _) => ExitThread())]);
         menu.Opening += (_, _) =>
         {
             foreach (ToolStripMenuItem i in _keys.DropDownItems) i.Checked = (Keys)i.Tag! == _active;
-            Settings.FillLanguageMenu(_langs.DropDownItems, _settings.TargetLang, code =>
-            {
-                _settings.TargetLang = code;
-                _settings.Save();
-                Notify($"Se traducirá a {Settings.LangName(code).ToLower()}.");
-            });
+            _langs.Text = $"Traducir a: {Settings.LangName(_settings.TargetLang)}…";
             _login.Checked = Settings.RunAtLogin;
         };
         _tray = new NotifyIcon { Icon = icon, ContextMenuStrip = menu, Visible = true };
@@ -54,10 +54,8 @@ sealed class TrayApp : ApplicationContext
         UpdateKeyText();
         if (_active == Keys.None)
             Notify("Todas las teclas F están ocupadas por otros programas. Haz clic en este icono para capturar.");
-        else if (!_settings.Welcomed || (_settings.Hotkey is not null && !preferred))
+        else if (!captureNow) // el aviso saldría en el propio recorte
             Notify($"Pulsa {_active} para recortar la pantalla, buscar o traducir.");
-        _settings.Welcomed = true;
-        _settings.Save();
 
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => ui.Post(_ => Capture(), null), null, -1, false);

@@ -139,6 +139,9 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   Delete "$APPDATA\${APP}\config.json"
   RMDir "$APPDATA\${APP}"
+  ; Cookies y caché del panel de información.
+  RMDir /r "$LOCALAPPDATA\${APP}\WebView"
+  RMDir "$LOCALAPPDATA\${APP}"
   DeleteRegValue HKCU "${RUN}" "${APP}"
   DeleteRegKey HKCU "${UNINST}"
 SectionEnd

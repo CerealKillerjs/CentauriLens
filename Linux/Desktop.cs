@@ -12,6 +12,7 @@ static class Desktop
     static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
     static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static string ConfigHome => Env("XDG_CONFIG_HOME") ?? Path.Combine(Home, ".config");
+    public static string CacheHome => Env("XDG_CACHE_HOME") ?? Path.Combine(Home, ".cache");
     static string DataHome => Env("XDG_DATA_HOME") ?? Path.Combine(Home, ".local/share");
 
     public static bool Wayland { get; } = Env("WAYLAND_DISPLAY") is not null || Env("XDG_SESSION_TYPE") == "wayland";

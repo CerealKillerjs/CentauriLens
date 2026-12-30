@@ -3,8 +3,8 @@ using SkiaSharp;
 
 namespace CentauriLens;
 
-/// <summary>Las pocas funciones de X11 que Avalonia no ofrece: teclas globales, captura y foco.</summary>
-static unsafe class X11
+/// <summary>Las pocas funciones de X11 que Avalonia no ofrece: teclas globales, captura, foco y bandeja clásica.</summary>
+static unsafe partial class X11
 {
     const string Lib = "libX11.so.6";
     [DllImport(Lib)] static extern IntPtr XOpenDisplay(string? name);

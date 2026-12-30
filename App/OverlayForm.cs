@@ -19,7 +19,6 @@ sealed class OverlayForm : Form
     readonly Settings _settings;
     readonly OcrEngine _ocr;
     readonly CancellationTokenSource _closing = new();
-    readonly ContextMenuStrip _langMenu = new();
 
     Point _anchor;
     Rectangle _sel;
@@ -34,6 +33,8 @@ sealed class OverlayForm : Form
     List<Paragraph>? _paragraphs;
     Bitmap? _translated;
     bool _showOriginal, _busy;
+    InfoPanel? _info;
+    LanguagePicker? _picker;
     bool? _barAbove; // lado de la barra, fijo mientras no cambie la selección
 
     public OverlayForm(Bitmap shot, Rectangle area, Settings settings, OcrEngine ocr)
@@ -87,6 +88,7 @@ sealed class OverlayForm : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        if (_picker is not null) { ClosePicker(); return; }
         if (e.Button == MouseButtons.Right)
         {
             if (_sel.IsEmpty) Close(); else Reset();
@@ -111,6 +113,8 @@ sealed class OverlayForm : Form
                 Math.Min(_anchor.X, e.X), Math.Min(_anchor.Y, e.Y), Math.Max(_anchor.X, e.X), Math.Max(_anchor.Y, e.Y)));
             var dirty = old.IsEmpty ? _sel : Rectangle.Union(old, _sel);
             dirty.Inflate(6, 6);
+            dirty = Rectangle.Union(dirty, SizeLabel(_sel));
+            if (!old.IsEmpty) dirty = Rectangle.Union(dirty, SizeLabel(old));
             Invalidate(dirty);
             return;
         }
@@ -142,12 +146,13 @@ sealed class OverlayForm : Form
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (_picker is not null) return; // se está escribiendo en el buscador
         if (e.KeyCode == Keys.Escape) { Close(); return; }
         if (_sel.IsEmpty || _dragging) return;
         if (e.Control && e.KeyCode == Keys.C) { Run("image"); return; }
         switch (e.KeyCode)
         {
-            case Keys.Enter or Keys.B: Run("search"); break;
+            case Keys.Enter or Keys.B or Keys.I: Run("search"); break;
             case Keys.T: Run("translate"); break;
             case Keys.C: Run("copy"); break;
         }
@@ -157,21 +162,13 @@ sealed class OverlayForm : Form
     {
         switch (id)
         {
-            case "search": Search(); break;
+            case "search": _ = ShowInfoAsync(); break;
             case "translate":
                 if (_translated is null) _ = TranslateAsync();
                 else { _showOriginal = !_showOriginal; LayoutTools(); Invalidate(); }
                 break;
             case "lang":
-                var r = _tools.First(t => t.Id == "lang").Rect;
-                Settings.FillLanguageMenu(_langMenu.Items, _settings.TargetLang, code =>
-                {
-                    _settings.TargetLang = code;
-                    _settings.Save();
-                    LayoutTools();
-                    _ = TranslateAsync();
-                });
-                _langMenu.Show(this, new Point(r.X, r.Bottom + 4));
+                ShowLanguages();
                 break;
             case "copy": _ = CopyTextAsync(); break;
             case "image":
@@ -183,6 +180,8 @@ sealed class OverlayForm : Form
 
     void Reset()
     {
+        ClosePicker();
+        CloseInfo();
         _work?.Cancel();
         _work = null;
         _lines = null;
@@ -215,20 +214,96 @@ sealed class OverlayForm : Form
         return ms.ToArray();
     }
 
-    void Search()
+    /// <summary>Prepara el recorte para Google Lens y devuelve la dirección local que lo envía.</summary>
+    string LensUrl()
     {
         using var crop = Crop();
         float k = Math.Min(1f, 1600f / Math.Max(crop.Width, crop.Height));
         using var send = k < 1 ? Shrink(crop, k) : (Bitmap)crop.Clone();
         bool jpeg = send.Width * send.Height > 600_000;
+        return LensLauncher.Start(Encode(send, jpeg), jpeg ? "image/jpeg" : "image/png", send.Width, send.Height, "es");
+    }
+
+    /// <summary>Muestra lo que Google Lens sabe del recorte en un panel junto a la selección.</summary>
+    async Task ShowInfoAsync()
+    {
+        if (_info is not null) { CloseInfo(); return; }
+        // Sin WebView2 (algunos Windows 10) no hay panel: se abre el navegador, como siempre.
+        if (!InfoPanel.Available) { OpenBrowser(null); return; }
+        SetStatus("");
+        var area = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
+        var place = PanelPlace.Beside(ToBox(_sel), ToBox(area), _scale);
+        var panel = _info = new InfoPanel(_scale) { Bounds = ToRect(place) };
+        panel.CloseRequested += CloseInfo;
+        panel.ExitRequested += Close;
+        panel.BrowserRequested += OpenBrowser;
+        Controls.Add(panel);
+        LayoutTools();
+        try { await panel.LoadAsync(LensUrl()); }
+        catch (Exception e)
+        {
+            if (panel != _info || IsDisposed) return; // se ha cerrado mientras cargaba
+            CloseInfo();
+            SetStatus("No se pudo mostrar la información: " + e.Message);
+        }
+    }
+
+    void CloseInfo()
+    {
+        if (_info is not { } panel) return;
+        _info = null;
+        Controls.Remove(panel);
+        // Fuera del evento del propio panel, que puede ser quien lo ha pedido.
+        BeginInvoke(panel.Dispose);
+        if (_sel.IsEmpty) return;
+        LayoutTools();
+        Focus();
+    }
+
+    void OpenBrowser(string? url)
+    {
         try
         {
-            string url = LensLauncher.Start(Encode(send, jpeg), jpeg ? "image/jpeg" : "image/png", send.Width, send.Height, "es");
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(url ?? LensUrl()) { UseShellExecute = true });
             Close();
         }
         catch (Exception e) { SetStatus("No se pudo abrir el navegador: " + e.Message); }
     }
+
+    void ShowLanguages()
+    {
+        if (_picker is not null) { ClosePicker(); return; }
+        var bar = _tools.First(t => t.Id == "lang").Rect;
+        var mon = MonitorRect(new Point(bar.X, bar.Y));
+        var size = LanguagePicker.SizeFor(_scale);
+        int gap = S(12), under = bar.Bottom + gap, over = bar.Y - gap - size.Height;
+        int y = under + size.Height <= mon.Bottom || over < mon.Y ? Math.Max(mon.Y, Math.Min(under, mon.Bottom - size.Height)) : over;
+        _picker = new LanguagePicker(_settings.TargetLang, _scale) { Location = new(Math.Clamp(bar.X, mon.X, Math.Max(mon.X, mon.Right - size.Width)), y) };
+        _picker.Cancelled += ClosePicker;
+        _picker.Picked += code =>
+        {
+            ClosePicker();
+            _settings.TargetLang = code;
+            _settings.Save();
+            LayoutTools();
+            _ = TranslateAsync();
+        };
+        Controls.Add(_picker);
+        _picker.BringToFront();
+        _picker.FocusQuery();
+    }
+
+    void ClosePicker()
+    {
+        if (_picker is not { } picker) return;
+        _picker = null;
+        Controls.Remove(picker);
+        BeginInvoke(picker.Dispose);
+        Focus();
+    }
+
+    static Box ToBox(Rectangle r) => new(r.X, r.Y, r.Width, r.Height);
+    static Rectangle ToRect(Box b) => Rectangle.Round(new RectangleF(b.X, b.Y, b.W, b.H));
 
     static Bitmap Shrink(Bitmap src, float k)
     {
@@ -337,7 +412,7 @@ sealed class OverlayForm : Form
         if (_sel.IsEmpty) return;
         (string, string)[] items =
         [
-            ("search", "Buscar en Google Lens"),
+            ("search", "Información"),
             ("translate", _translated is null ? "Traducir" : _showOriginal ? "Ver traducción" : "Ver original"),
             ("lang", Settings.LangName(_settings.TargetLang) + " ▾"),
             ("copy", _translated is not null && !_showOriginal ? "Copiar traducción" : "Copiar texto"),
@@ -349,6 +424,7 @@ sealed class OverlayForm : Form
         var widths = items.Select(i => TextRenderer.MeasureText(i.Item2, font, Size.Empty, TextFormatFlags.NoPadding).Width + pad * 2).ToArray();
         int total = widths.Sum() + gap * (items.Length - 1);
         var mon = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
+        if (_info is not null) mon = ToRect(PanelPlace.Rest(ToBox(mon), ToBox(_info.Bounds)));
         int x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, mon.X + margin, Math.Max(mon.X + margin, mon.Right - total - margin));
         int below = _sel.Bottom + margin, above = _sel.Y - h - margin;
         bool fitsBelow = below + h + margin <= mon.Bottom, fitsAbove = above >= mon.Y + margin;
@@ -384,6 +460,18 @@ sealed class OverlayForm : Form
             }
         }
         return edges > total * 0.004f;
+    }
+
+    string SizeText(Rectangle sel) => $"{sel.Width} × {sel.Height}";
+
+    /// <summary>Dónde va el tamaño mientras se arrastra: sobre la esquina de la selección o, si no cabe, dentro.</summary>
+    Rectangle SizeLabel(Rectangle sel)
+    {
+        using var font = UiFont();
+        int w = TextRenderer.MeasureText(SizeText(sel), font, Size.Empty, TextFormatFlags.NoPadding).Width + S(16), h = S(26), gap = S(6);
+        var mon = MonitorRect(_anchor);
+        int y = sel.Y - h - gap >= mon.Y ? sel.Y - h - gap : sel.Y + gap;
+        return new(Math.Clamp(sel.X, mon.X, Math.Max(mon.X, mon.Right - w)), y, w, h);
     }
 
     void ShowHint(string text) => SetStatus(text);
@@ -445,6 +533,12 @@ sealed class OverlayForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var font = UiFont();
         const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        if (_dragging && _sel.Width > 0 && _sel.Height > 0)
+        {
+            var label = SizeLabel(_sel);
+            FillRound(g, label, S(7), Panel);
+            TextRenderer.DrawText(g, SizeText(_sel), font, label, Color.White, flags);
+        }
         if (_tools.Count > 0)
         {
             FillRound(g, ToolBarRect(), S(10), Panel);
@@ -482,7 +576,6 @@ sealed class OverlayForm : Form
             _shot.Dispose();
             _dim.Dispose();
             _translated?.Dispose();
-            _langMenu.Dispose();
         }
         base.Dispose(disposing);
     }

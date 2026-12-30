@@ -36,9 +36,13 @@ sealed class OverlayWindow : Window
 
     public Action CloseAll = () => { };
     public Func<IEnumerable<OverlayWindow>> Others = () => [];
-    public Func<Action, List<Entry>> LanguageMenu = _ => [];
+    public Action<string> SetLanguage = _ => { };
     public Func<List<Entry>> OptionsMenu = () => [];
 
+    readonly Avalonia.Controls.Panel _root;
+    InfoPanel? _info;
+    LanguagePicker? _picker;
+    static bool _toldMissing;
     Bitmap? _image;      // la parte de la captura que corresponde a este monitor
     SKRectI _part;
     Point _anchor;
@@ -73,10 +77,11 @@ sealed class OverlayWindow : Window
         CanResize = true; // algunos gestores no ponen a pantalla completa una ventana de tamaño fijo
         Background = Brushes.Black;
         Cursor = Cross;
-        Content = _surface = new Surface(this);
+        _surface = new Surface(this);
+        Content = _root = new Avalonia.Controls.Panel { Children = { _surface } };
         _status = Hint;
         PositionChanged += (_, _) => FindPart();
-        SizeChanged += (_, _) => { FindPart(); _barY = null; if (!_sel.IsEmpty()) LayoutTools(); };
+        SizeChanged += (_, _) => { FindPart(); _barY = null; CloseInfo(); if (!_sel.IsEmpty()) LayoutTools(); };
         Deactivated += (_, _) => _dragging = false;
     }
 
@@ -157,6 +162,7 @@ sealed class OverlayWindow : Window
         var p = e.GetPosition(_surface);
         var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
         if (_menu is { IsOpen: true }) { _menu.Close(); return; }
+        if (_picker is not null) { ClosePicker(); return; }
         if (kind == PointerUpdateKind.RightButtonPressed)
         {
             if (_sel.IsEmpty() && Others().All(o => o._sel.IsEmpty())) CloseAll();
@@ -207,7 +213,7 @@ sealed class OverlayWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled) return; // la ha usado un menú abierto
+        if (e.Handled || _picker is not null) return; // la usa un menú abierto o el buscador de idiomas
         if (e.Key == Key.Escape) { CloseAll(); return; }
         if (e.Key == Key.O && e.KeyModifiers == KeyModifiers.None && !_dragging)
         {
@@ -226,7 +232,7 @@ sealed class OverlayWindow : Window
         switch (e.Key)
         {
             case Key.C: Run(ctrl ? "image" : "copy"); break;
-            case Key.Enter or Key.B when !ctrl: Run("search"); break;
+            case Key.Enter or Key.B or Key.I when !ctrl: Run("search"); break;
             case Key.T when !ctrl: Run("translate"); break;
         }
     }
@@ -235,12 +241,12 @@ sealed class OverlayWindow : Window
     {
         switch (id)
         {
-            case "search": Search(); break;
+            case "search": ShowInfo(); break;
             case "translate":
                 if (_translated is null) _ = TranslateAsync();
                 else { _showOriginal = !_showOriginal; LayoutTools(); }
                 break;
-            case "lang": OpenMenu(id, LanguageMenu(() => { LayoutTools(); _ = TranslateAsync(); })); break;
+            case "lang": ShowLanguages(); break;
             case "options": OpenMenu(id, OptionsMenu()); break;
             case "copy": _ = CopyTextAsync(); break;
             case "image": _ = CopyImageAsync(); break;
@@ -265,6 +271,8 @@ sealed class OverlayWindow : Window
 
     void Reset()
     {
+        ClosePicker();
+        CloseInfo();
         _work?.Cancel();
         _work = null;
         _lines = null;
@@ -307,20 +315,96 @@ sealed class OverlayWindow : Window
         return data.ToArray();
     }
 
-    void Search()
+    /// <summary>Prepara el recorte para Google Lens y devuelve la dirección local que lo envía.</summary>
+    string LensUrl()
     {
         using var crop = Crop();
         float k = Math.Min(1f, 1600f / Math.Max(crop.Width, crop.Height));
         using var small = k < 1 ? crop.Resize(new SKSizeI(Math.Max(1, (int)(crop.Width * k)), Math.Max(1, (int)(crop.Height * k))), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)) : null;
         var send = small ?? crop;
         bool jpeg = send.Width * send.Height > 600_000;
+        return LensLauncher.Start(Encode(send, jpeg), jpeg ? "image/jpeg" : "image/png", send.Width, send.Height, "es");
+    }
+
+    /// <summary>Muestra lo que Google Lens sabe del recorte en un panel junto a la selección.</summary>
+    void ShowInfo()
+    {
+        if (_info is not null) { CloseInfo(); return; }
+        if (!InfoPanel.Available)
+        {
+            // Sin WebKitGTK no hay panel: se abre el navegador, y la primera vez se dice cómo tenerlo.
+            if (!_toldMissing) _ = Desktop.NotifyAsync("Para ver la información sin abrir el navegador, instala WebKitGTK (en Debian y Ubuntu, el paquete libwebkit2gtk-4.1-0).");
+            _toldMissing = true;
+            OpenBrowser(null);
+            return;
+        }
+        SetStatus("");
         try
         {
-            Desktop.OpenUrl(LensLauncher.Start(Encode(send, jpeg), jpeg ? "image/jpeg" : "image/png", send.Width, send.Height, "es"));
+            var place = ToRect(PanelPlace.Beside(ToBox(_sel), ToBox(_area), 1));
+            var panel = new InfoPanel(LensUrl())
+            {
+                Width = place.Width, Height = place.Height, Margin = new Thickness(place.X, place.Y, 0, 0),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
+            panel.CloseRequested += CloseInfo;
+            panel.ExitRequested += () => CloseAll();
+            panel.BrowserRequested += OpenBrowser;
+            _info = panel;
+            _root.Children.Add(panel);
+        }
+        catch (Exception e) { CloseInfo(); SetStatus("No se pudo mostrar la información: " + e.Message); }
+        LayoutTools();
+    }
+
+    void CloseInfo()
+    {
+        if (_info is not { } panel) return;
+        _info = null;
+        _root.Children.Remove(panel);
+        if (!_sel.IsEmpty()) LayoutTools();
+        if (!Desktop.Wayland && TryGetPlatformHandle() is { } h) X11.Focus(h.Handle); // el teclado estaba en la página
+    }
+
+    void OpenBrowser(string? url)
+    {
+        try
+        {
+            Desktop.OpenUrl(url ?? LensUrl());
             CloseAll();
         }
         catch (Exception e) { SetStatus("No se pudo abrir el navegador: " + e.Message); }
     }
+
+    void ShowLanguages()
+    {
+        if (_picker is not null) { ClosePicker(); return; }
+        var bar = _tools.First(t => t.Id == "lang").Rect;
+        _picker = new LanguagePicker(_settings.TargetLang) { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        double under = bar.Bottom + 12, over = bar.Y - 12 - _picker.Height;
+        double y = under + _picker.Height <= _area.Bottom || over < _area.Y ? Math.Max(_area.Y, Math.Min(under, _area.Bottom - _picker.Height)) : over;
+        _picker.Margin = new Thickness(Math.Clamp(bar.X, _area.X, Math.Max(_area.X, _area.Right - _picker.Width)), y, 0, 0);
+        _picker.Cancelled += ClosePicker;
+        _picker.Picked += code =>
+        {
+            ClosePicker();
+            SetLanguage(code);
+            LayoutTools();
+            _ = TranslateAsync();
+        };
+        _root.Children.Add(_picker);
+    }
+
+    void ClosePicker()
+    {
+        if (_picker is not { } picker) return;
+        _picker = null;
+        _root.Children.Remove(picker);
+        Focus();
+    }
+
+    static Box ToBox(Rect r) => new((float)r.X, (float)r.Y, (float)r.Width, (float)r.Height);
+    static Rect ToRect(Box b) => new(Math.Round(b.X), Math.Round(b.Y), Math.Round(b.W), Math.Round(b.H));
 
     Task<List<OcrLine>> ReadLines(CancellationToken ct)
     {
@@ -414,7 +498,7 @@ sealed class OverlayWindow : Window
         if (_sel.IsEmpty()) return;
         (string Id, string Text)[] items =
         [
-            ("search", "Buscar en Google Lens"),
+            ("search", "Información"),
             ("translate", _translated is null ? "Traducir" : _showOriginal ? "Ver traducción" : "Ver original"),
             ("lang", Settings.LangName(_settings.TargetLang) + " ▾"),
             ("copy", _translated is not null && !_showOriginal ? "Copiar traducción" : "Copiar texto"),
@@ -425,7 +509,8 @@ sealed class OverlayWindow : Window
         const double h = 34, gap = 2, pad = 12, margin = 12;
         var labels = items.Select(i => Label(i.Text, i.Id is "search" or "translate" ? Accent : Brushes.White)).ToArray();
         double total = labels.Sum(l => l.Width + pad * 2) + gap * (items.Length - 1);
-        double x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, _area.X + margin, Math.Max(_area.X + margin, _area.Right - total - margin));
+        var free = _info is null ? _area : ToRect(PanelPlace.Rest(ToBox(_area), new((float)_info.Margin.Left, (float)_info.Margin.Top, (float)_info.Width, (float)_info.Height)));
+        double x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, free.X + margin, Math.Max(free.X + margin, free.Right - total - margin));
         double y = _barY ??= BarTop(x, total);
         _tools = [];
         for (int i = 0; i < items.Length; i++)
@@ -497,6 +582,16 @@ sealed class OverlayWindow : Window
                 if (t.Id == _hover) g.DrawRectangle(PanelHover, null, t.Rect, 7, 7);
                 g.DrawText(t.Text, t.Rect.Center - new Point(t.Text.Width / 2, t.Text.Height / 2));
             }
+        }
+        if (_dragging && !_sel.IsEmpty())
+        {
+            // El tamaño, sobre la esquina de la selección o, si no cabe, dentro.
+            var px = PixelSelection();
+            var text = Label($"{px.Width} × {px.Height}", Brushes.White);
+            double tw = text.Width + 16, th = 26, ty = _sel.Y - th - 6 >= _area.Y ? _sel.Y - th - 6 : _sel.Y + 6;
+            var tag = new Rect(Math.Round(Math.Clamp(_sel.X, _area.X, Math.Max(_area.X, _area.Right - tw))), Math.Round(ty), tw, th);
+            g.DrawRectangle(Panel, null, tag, 7, 7);
+            g.DrawText(text, tag.Center - new Point(text.Width / 2, text.Height / 2));
         }
         if (_status.Length == 0) return;
         var label = Label(_status, Brushes.White);
