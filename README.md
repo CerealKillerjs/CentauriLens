@@ -2,6 +2,7 @@
 
 [![Version](https://img.shields.io/github/v/release/CerealKillerjs/CentauriLens?label=version)](https://github.com/CerealKillerjs/CentauriLens/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/CerealKillerjs/CentauriLens/total)](https://github.com/CerealKillerjs/CentauriLens/releases)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](#contributing)
 
@@ -145,7 +146,13 @@ Contributions are welcome, and you don't need to write code to help.
 - Join paragraphs with wide line spacing (`Core/Layout.cs`).
 - Make the training scripts easier to run: they still contain paths from the machine where they were written.
 
-## Third-party components
+## Licence
+
+CentauriLens is released under the [MIT licence](LICENSE): you can use, change and share it, as long as you keep the copyright notice. Contributions are accepted under the same licence.
+
+The components below keep their own licences.
+
+### Third-party components
 
 | Component | Licence |
 |---|---|
