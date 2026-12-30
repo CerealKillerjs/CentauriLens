@@ -34,6 +34,7 @@ sealed class OverlayForm : Form
     List<Paragraph>? _paragraphs;
     Bitmap? _translated;
     bool _showOriginal, _busy;
+    bool? _barAbove; // lado de la barra, fijo mientras no cambie la selección
 
     public OverlayForm(Bitmap shot, Rectangle area, Settings settings, OcrEngine ocr)
     {
@@ -67,6 +68,13 @@ sealed class OverlayForm : Form
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == Native.WM_DPICHANGED) return; // se trabaja siempre en píxeles reales
+        // Sin menú de ventana, Alt solo serviría para dejarla esperando una letra.
+        if (m.Msg == Native.WM_SYSCOMMAND && ((int)m.WParam & 0xFFF0) == Native.SC_KEYMENU) return;
+        if (m.Msg is Native.WM_SYSKEYDOWN or Native.WM_SYSKEYUP)
+        {
+            if (m.Msg == Native.WM_SYSKEYDOWN && (Keys)(int)m.WParam == Keys.F4) Close();
+            return;
+        }
         base.WndProc(ref m);
     }
 
@@ -117,7 +125,15 @@ sealed class OverlayForm : Form
     {
         if (!_dragging || e.Button != MouseButtons.Left) return;
         _dragging = false;
-        if (_sel.Width < 8 || _sel.Height < 8) { Reset(); ShowHint("Arrastra para elegir una zona. Esc para salir."); return; }
+        if (_sel.Width < 8 || _sel.Height < 8)
+        {
+            // Un clic suelto no es un intento de recortar; un arrastre corto sí merece explicación.
+            bool click = _sel.Width < 3 && _sel.Height < 3;
+            Reset();
+            ShowHint(click ? "Arrastra para elegir una zona. Esc para salir." : "Zona demasiado pequeña. Arrastra para elegir una mayor.");
+            return;
+        }
+        _barAbove = null;
         var c = new Point(_sel.X + _sel.Width / 2 + _area.X, _sel.Y + _sel.Height / 2 + _area.Y);
         _scale = Native.ScaleAt(c);
         LayoutTools();
@@ -300,9 +316,10 @@ sealed class OverlayForm : Form
 
     // ---------- Disposición y pintura ----------
 
+    /// <summary>Zona útil del monitor, sin la barra de tareas.</summary>
     Rectangle MonitorRect(Point client)
     {
-        var r = Screen.FromPoint(new Point(client.X + _area.X, client.Y + _area.Y)).Bounds;
+        var r = Screen.FromPoint(new Point(client.X + _area.X, client.Y + _area.Y)).WorkingArea;
         r.Offset(-_area.X, -_area.Y);
         return r;
     }
@@ -333,9 +350,11 @@ sealed class OverlayForm : Form
         int total = widths.Sum() + gap * (items.Length - 1);
         var mon = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
         int x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, mon.X + margin, Math.Max(mon.X + margin, mon.Right - total - margin));
-        int y = _sel.Bottom + margin;
-        if (y + h + margin > mon.Bottom) y = _sel.Y - h - margin;
-        if (y < mon.Y + margin) y = mon.Bottom - h - margin * 2;
+        int below = _sel.Bottom + margin, above = _sel.Y - h - margin;
+        bool fitsBelow = below + h + margin <= mon.Bottom, fitsAbove = above >= mon.Y + margin;
+        // Debajo, salvo que allí tape algo y encima no; si no cabe fuera, dentro de la selección.
+        _barAbove ??= fitsAbove && (!fitsBelow || (HasContent(new(x, below, total, h)) && !HasContent(new(x, above, total, h))));
+        int y = _barAbove.Value ? above : fitsBelow ? below : Math.Min(_sel.Bottom, mon.Bottom) - h - margin * 2;
         var old = ToolBarRect();
         _tools = [];
         for (int i = 0; i < items.Length; i++)
@@ -345,6 +364,26 @@ sealed class OverlayForm : Form
         }
         if (!old.IsEmpty) Invalidate(old);
         Invalidate(ToolBarRect());
+    }
+
+    /// <summary>Si en esa zona de la pantalla hay algo más que un fondo liso o un degradado suave.</summary>
+    bool HasContent(Rectangle r)
+    {
+        r.Inflate(S(6), S(6));
+        r.Intersect(new Rectangle(Point.Empty, _shot.Size));
+        if (r.Width < 4 || r.Height < 4) return false;
+        int edges = 0, total = 0;
+        for (int y = r.Y; y < r.Bottom; y += 3)
+        {
+            var last = _shot.GetPixel(r.X, y);
+            for (int x = r.X + 2; x < r.Right; x += 2, total++)
+            {
+                var c = _shot.GetPixel(x, y);
+                if (Math.Abs(c.R - last.R) + Math.Abs(c.G - last.G) + Math.Abs(c.B - last.B) > 90) edges++;
+                last = c;
+            }
+        }
+        return edges > total * 0.004f;
     }
 
     void ShowHint(string text) => SetStatus(text);
@@ -371,8 +410,9 @@ sealed class OverlayForm : Form
         {
             mon = MonitorRect(new Point(bar.X + bar.Width / 2, bar.Y + bar.Height / 2));
             x = bar.X + (bar.Width - w) / 2;
-            y = bar.Bottom + S(6);
-            if (y + h > mon.Bottom) y = bar.Y - h - S(6);
+            // Al otro lado de la barra respecto a la selección, para no tapar el texto elegido.
+            int under = bar.Bottom + S(6), over = bar.Y - h - S(6);
+            y = (_barAbove == true && over >= mon.Y) || under + h > mon.Bottom ? over : under;
         }
         _statusRect = new(Math.Clamp(x, mon.X, Math.Max(mon.X, mon.Right - w)), y, w, h);
         Invalidate(_statusRect);
