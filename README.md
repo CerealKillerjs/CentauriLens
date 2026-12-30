@@ -42,7 +42,7 @@ It translates into the 249 languages offered by Google Translate, and works out 
 
 ## Install
 
-1. Download `CentauriLens-1.1.zip` from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest).
+1. Download the CentauriLens zip file from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest).
 2. Unzip it anywhere and open `CentauriLens.exe`.
 
 There is nothing else to install. The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
@@ -82,13 +82,13 @@ flowchart LR
    | `latin_ext_rec.onnx`, trained for this project | African languages with extra Latin letters, such as Yoruba, Igbo, Ewe and Bambara |
    | `rare_rec.onnx`, trained for this project | Tifinagh, N'Ko, Meitei, Thaana (Dhivehi) and Shan |
 
-4. **Translate and draw.** Lines that sit close together are joined into paragraphs, so that their sentences are translated whole. The result is painted over the original text.
+4. **Translate and draw.** Lines that belong together are joined into paragraphs, so that their sentences are translated whole. The result is painted over the original text.
 
 ### Accuracy
 
 Reading was measured in 47 languages, with one clean, computer-rendered page of the Universal Declaration of Human Rights in each. Most had fewer than 4% of characters wrong. The weakest were Yiddish and Yoruba (about 7%), and Shan and Sinhala (about 5%). The remaining languages were not measured one by one.
 
-Expect worse results with very small text, decorative fonts or busy backgrounds. Handwriting and vertical text may not work. Paragraphs with very wide line spacing are translated line by line, which gives poorer translations.
+Expect worse results with very small text, decorative fonts or busy backgrounds. Handwriting and vertical text may not work.
 
 ## Privacy
 
@@ -143,7 +143,6 @@ Contributions are welcome, and you don't need to write code to help.
 - Test on several monitors, or with different display scaling.
 - Improve Yiddish, Yoruba, Shan or Sinhala.
 - Support vertical text.
-- Join paragraphs with wide line spacing (`Core/Layout.cs`).
 - Make the training scripts easier to run: they still contain paths from the machine where they were written.
 
 ## Licence

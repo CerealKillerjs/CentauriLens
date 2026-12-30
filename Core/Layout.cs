@@ -33,7 +33,74 @@ public static class Layout
             else if (best.Lines.Count == 1) best.Centered = IsCentered(best.Lines[0].Box, line.Box);
             best.Add(line);
         }
+        return JoinLoose(result);
+    }
+
+    /// <summary>
+    /// Une los párrafos con mucho interlineado, que quedan sueltos línea a línea. Como una lista de títulos
+    /// se les parece, solo se unen si las líneas llenan el ancho y hay señales de que es texto corrido.
+    /// </summary>
+    static List<Paragraph> JoinLoose(List<Paragraph> parts)
+    {
+        // Vecino de debajo de cada trozo, y solo si ese vecino no tiene otro más cerca por encima.
+        var below = parts.Select(p => parts.Where(q => q != p && Below(p, q)).MinBy(q => q.Box.Y)).ToArray();
+        var above = parts.Select(q => parts.Where(p => p != q && Below(p, q)).MaxBy(p => p.Box.Bottom)).ToArray();
+        int Next(int i) => below[i] is { } q && parts.IndexOf(q) is var j && above[j] == parts[i] ? j : -1;
+        var next = Enumerable.Range(0, parts.Count).Select(Next).ToArray();
+        float Pitch(int i) => next[i] < 0 ? float.MaxValue : parts[next[i]].Lines[0].Box.CenterY - parts[i].Lines[^1].Box.CenterY;
+        // Separación entre las líneas que rodean a la unión: si es menor, la unión es un cambio de párrafo.
+        float Before(int i) => parts[i].Lines.Count > 1 ? parts[i].Lines[^1].Box.CenterY - parts[i].Lines[^2].Box.CenterY
+            : Array.IndexOf(next, i) is >= 0 and var k ? Pitch(k) : float.MaxValue;
+        float After(int i) => parts[i].Lines.Count > 1 ? parts[i].Lines[1].Box.CenterY - parts[i].Lines[0].Box.CenterY : Pitch(i);
+
+        var linked = new bool[parts.Count];
+        for (int i = 0; i < parts.Count; i++)
+            linked[i] = next[i] >= 0 && Pitch(i) <= Math.Min(Before(i), After(next[i])) * 1.15f && MayWrap(parts[i], parts[next[i]]);
+
+        var result = new List<Paragraph>();
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (Array.IndexOf(next, i) is >= 0 and var k && linked[k]) continue; // ya va dentro de otra cadena
+            var chain = new List<Paragraph> { parts[i] };
+            for (int j = i; linked[j]; j = next[j]) chain.Add(parts[next[j]]);
+            if (chain.Count == 1 || !IsProse(chain)) { result.AddRange(chain); continue; }
+            var whole = new Paragraph { Centered = chain.All(c => c.Lines.Count == 1 || c.Centered) && IsCentered(chain[0].Lines[^1].Box, chain[1].Lines[0].Box) };
+            foreach (var l in chain.SelectMany(c => c.Lines)) whole.Add(l);
+            result.Add(whole);
+        }
         return result;
+    }
+
+    static bool Below(Paragraph p, Paragraph q) =>
+        q.Lines[0].Box.CenterY > p.Lines[^1].Box.Bottom &&
+        Math.Min(p.Box.Right, q.Box.Right) - Math.Max(p.Box.X, q.Box.X) >= Math.Min(p.Box.W, q.Box.W) * 0.5f;
+
+    /// <summary>Si la última línea de p puede seguir en la primera de q, aunque estén separadas.</summary>
+    static bool MayWrap(Paragraph p, Paragraph q)
+    {
+        OcrLine last = p.Lines[^1], first = q.Lines[0];
+        Box a = last.Box, b = first.Box;
+        float h = (p.LineHeight + q.LineHeight) / 2, ratio = q.LineHeight / p.LineHeight;
+        if (ratio is < 0.72f or > 1.4f || b.Y - a.Bottom > h * 1.3f || a.W < h * 8) return false;
+        if (EndsSentence(last.Text) || StartsListItem(first.Text) || !SameScript(last.Script, first.Script)) return false;
+        bool rtl = IsRtl(last.Text) && IsRtl(first.Text);
+        bool aligned = (rtl ? Math.Abs(p.Box.Right - b.Right) : Math.Abs(p.Box.X - b.X)) < h * 1.2f;
+        if (!aligned && !IsCentered(a, b)) return false;
+
+        // La línea está llena si la primera palabra de la siguiente ya no cabía en ella.
+        int word = first.Text.IndexOf(' ');
+        float slack = IsUnspaced(first.Text[0]) || word < 0 ? h * 2 : b.W * (word + 1) / first.Text.Length + h * 0.5f;
+        return a.W + slack >= Math.Max(p.Box.W, q.Box.W);
+    }
+
+    static bool IsProse(List<Paragraph> chain)
+    {
+        var text = chain.SelectMany(c => c.Lines).Select(l => l.Text).ToList();
+        if (chain.Skip(1).Any(c => char.IsLower(c.Lines[0].Text[0])) || (EndsSentence(text[^1]) && !"?!:;？！؟".Contains(text[^1][^1]))) return true;
+        if (text.Any(t => t.Any(char.IsUpper))) return false;
+        // Sin mayúsculas que orienten valen los signos de puntuación o, donde no se usan (tailandés, jemer…), varias líneas llenas.
+        return text.Any(t => t.IndexOfAny([',', '.', '、', '。', '，', '،', '।', '၊', '።', '፣']) >= 0)
+            || (text.Count > 2 && text.All(t => IsUnspaced(t[0]) && !IsCjk(t[0])));
     }
 
     static bool IsCentered(Box a, Box b)

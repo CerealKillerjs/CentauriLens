@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -156,11 +157,13 @@ sealed class CtcRecognizer : IRecognizer
 sealed class TesseractRecognizer : IRecognizer
 {
     readonly TesseractEngine _e;
+    readonly bool _thai; // el tailandés no separa palabras y el modelo pone un espacio tras cada signo
 
     public TesseractRecognizer(string dir, string model)
     {
         // Sin diccionarios: con palabras muy largas (etíope, jemer…) la búsqueda se eterniza y apenas ayudan,
         // salvo en cingalés, donde distinguen letras casi iguales.
+        _thai = model == "Thai";
         bool words = model == "Sinhala";
         var options = new Dictionary<string, object> { ["load_system_dawg"] = words, ["load_freq_dawg"] = words };
         _e = new TesseractEngine(ShortPath(dir), model, EngineMode.LstmOnly, [], options, false);
@@ -190,7 +193,9 @@ sealed class TesseractRecognizer : IRecognizer
         using var png = page.Encode(SKEncodedImageFormat.Png, 100);
         using var pix = Pix.LoadFromMemory(png.ToArray());
         using var result = _e.Process(pix, PageSegMode.SingleLine);
-        return new(result.GetText().Trim().Replace("\n", " "), result.GetMeanConfidence());
+        string text = result.GetText().Trim().Replace("\n", " ");
+        if (_thai) text = Regex.Replace(text, @"(?<=[\u0e00-\u0e7f]) +(?=[\u0e00-\u0e7f])", "");
+        return new(text, result.GetMeanConfidence());
     }
 
     public void Dispose() => _e.Dispose();
