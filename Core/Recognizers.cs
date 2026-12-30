@@ -13,14 +13,14 @@ interface IRecognizer : IDisposable { Reading Read(SKBitmap line); }
 static class LineImage
 {
     /// <summary>Endereza y recorta una línea a partir de las cuatro esquinas detectadas.</summary>
-    public static SKBitmap Cut(SKBitmap src, SKPointI[] p)
+    public static SKBitmap Cut(SKBitmap src, SKPointI[] p, bool keepUpright = false)
     {
         static float Len(SKPointI a, SKPointI b) => MathF.Sqrt((a.X - b.X) * (float)(a.X - b.X) + (a.Y - b.Y) * (float)(a.Y - b.Y));
         float w = Math.Max(1, Math.Max(Len(p[0], p[1]), Len(p[3], p[2]))), h = Math.Max(1, Math.Max(Len(p[0], p[3]), Len(p[1], p[2])));
         // Afín inversa: lleva la esquina superior izquierda a (0,0) y los lados a los ejes.
         var toSource = new SKMatrix((p[1].X - p[0].X) / w, (p[3].X - p[0].X) / h, p[0].X,
                                     (p[1].Y - p[0].Y) / w, (p[3].Y - p[0].Y) / h, p[0].Y, 0, 0, 1);
-        bool vertical = h >= w * 1.5f;
+        bool vertical = !keepUpright && h >= w * 1.5f;
         var dst = new SKBitmap(new SKImageInfo(Math.Max(1, (int)MathF.Round(vertical ? h : w)), Math.Max(1, (int)MathF.Round(vertical ? w : h)), SKColorType.Bgra8888, SKAlphaType.Opaque));
         using var c = new SKCanvas(dst);
         if (!toSource.TryInvert(out var m)) return dst;
