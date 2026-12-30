@@ -4,6 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/CerealKillerjs/CentauriLens/total)](https://github.com/CerealKillerjs/CentauriLens/releases)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
+![Linux x64](https://img.shields.io/badge/Linux-x64-FCC624?logo=linux&logoColor=black)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](#contributing)
 
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -12,7 +13,7 @@
 [![ONNX Runtime 1.29.0](https://img.shields.io/badge/ONNX%20Runtime-1.29.0-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
 [![SkiaSharp 3.119.1](https://img.shields.io/badge/SkiaSharp-3.119.1-004880?logo=nuget)](https://www.nuget.org/packages/SkiaSharp/3.119.1)
 
-**Press a key, select any part of your Windows screen, then search it with Google Lens or translate it on the spot.**
+**Press a key, select any part of your screen, then search it with Google Lens or translate it on the spot.**
 
 **1. Press `F7` and select an area**
 
@@ -42,10 +43,30 @@ It translates into the 249 languages offered by Google Translate, and works out 
 
 ## Install
 
+### Windows
+
 1. Download the CentauriLens zip file from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest).
 2. Unzip it anywhere and open `CentauriLens.exe`.
 
 There is nothing else to install. The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
+
+### Linux
+
+For 64-bit Intel/AMD computers. Get one of these from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest):
+
+- **Debian, Ubuntu, Mint and similar:** the `.deb` file. Install it with `sudo apt install ./centaurilens_*_amd64.deb`, then open CentauriLens from the applications menu.
+- **Any other distribution:** the `.AppImage` file. Allow it to run (`chmod +x CentauriLens-*.AppImage`) and open it. It adds itself to the applications menu.
+
+How the hotkey and the capture work depends on your desktop:
+
+| Desktop | Hotkey | Screen capture |
+|---|---|---|
+| Any desktop on X11 | `F7`, or the next free function key | Direct |
+| GNOME on Wayland | `F7`, created as a GNOME custom shortcut and removed when you quit | GNOME asks for permission the first time |
+| KDE Plasma on Wayland | Plasma asks you to choose or confirm the key | Plasma may ask for permission |
+| Sway, Hyprland and others | Bind a key to `centaurilens --capturar` in your desktop's settings | Desktop portal, or `grim` if it is installed |
+
+If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. If your panel doesn't show tray icons, the same options are under **Opciones** in the capture toolbar. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
 
 The interface is currently in Spanish only.
 
@@ -95,19 +116,21 @@ Expect worse results with very small text, decorative fonts or busy backgrounds.
 - Text is recognised on your computer.
 - Translating sends only the recognised text to Google Translate.
 - Searching sends the selected image to Google Lens through your browser.
-- Captures are never saved to disk. Only your settings are, in `%APPDATA%\CentauriLens\config.json`.
+- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. Only your settings are, in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
 
 Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
 
 ## Build from source
 
-You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The models are included in the repository.
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The models are included in the repository. On Windows:
 
 ```
 git clone https://github.com/CerealKillerjs/CentauriLens.git
 cd CentauriLens
 dotnet publish App -c Release -o CentauriLens
 ```
+
+On Linux, `dotnet run --project Linux` opens the app and `Linux/empaquetar.sh` creates the `.deb` and the AppImage. The Tesseract libraries in `Linux/nativas/` are built by `compilar.sh`, in the same folder.
 
 To see what the reader gets from an image, and its Spanish translation, without opening the app:
 
@@ -118,6 +141,7 @@ dotnet run --project Tests -- image.png
 | Folder | Contents |
 |---|---|
 | `App/` | Tray icon, global hotkey and capture screen (WinForms) |
+| `Linux/` | The same for Linux (Avalonia, X11 and desktop portals), with its packaging |
 | `Core/` | Text recognition, paragraph grouping, translation and Google Lens |
 | `Core/models/` | Recognition models |
 | `Tests/` | Command-line tool for checking recognition |
@@ -127,14 +151,14 @@ dotnet run --project Tests -- image.png
 
 Contributions are welcome, and you don't need to write code to help.
 
-**Report a problem.** [Open an issue](https://github.com/CerealKillerjs/CentauriLens/issues/new) with your Windows version, the steps to reproduce it and what you expected. If text is misread, attach the image, the language and the correct text. Issues are public, so check that the image shows nothing private.
+**Report a problem.** [Open an issue](https://github.com/CerealKillerjs/CentauriLens/issues/new) with your Windows version or Linux distribution and desktop, the steps to reproduce it and what you expected. If text is misread, attach the image, the language and the correct text. Issues are public, so check that the image shows nothing private.
 
 **Send a change.**
 
 1. For anything large, open an issue first so we can agree on the approach.
 2. Fork the repository and create a branch from `main`.
 3. Make one focused change. Code comments are in Spanish; English is fine too.
-4. Check that the app builds and try it on Windows. If you touched recognition, run `Tests` on a few images in different scripts and include the before and after.
+4. Check that the app builds and try it on Windows or Linux, whichever you changed. If you touched recognition, run `Tests` on a few images in different scripts and include the before and after.
 5. Open a pull request that explains what changed and why.
 
 **Good places to start:**
@@ -155,7 +179,9 @@ The components below keep their own licences.
 
 | Component | Licence |
 |---|---|
-| .NET, ONNX Runtime, SkiaSharp | MIT |
+| .NET, ONNX Runtime, SkiaSharp, Avalonia, Tmds.DBus | MIT |
+| AppImage runtime | MIT |
+| libpng, zlib (Linux) | libpng, zlib |
 | RapidOcrNet, PP-OCR models from PaddleOCR / RapidOCR | Apache-2.0 |
 | Tesseract, tessdata_fast, indic-ocr/tessdata | Apache-2.0 |
 | Leptonica | BSD-2-Clause |

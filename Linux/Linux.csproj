@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CentauriLens</RootNamespace>
+    <AssemblyName>centaurilens</AssemblyName>
+    <Version>1.2.0</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);CS0649;CS0618;CA1416;AVA2003</NoWarn>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.X11" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <!-- La variante sin fontconfig que trae RapidOcrNet no encuentra los tipos de letra del sistema. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" ExcludeAssets="all" />
+    <!-- El paquete Tesseract solo trae las bibliotecas de Windows. Estas se compilan con nativas/compilar.sh. -->
+    <None Update="nativas/*.so" CopyToOutputDirectory="PreserveNewest" Link="x64/%(Filename)%(Extension)" />
+    <ProjectReference Include="../Core/Core.csproj" />
+    <EmbeddedResource Include="icon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="../App/idiomas.txt" LogicalName="idiomas.txt" />
+  </ItemGroup>
+  <Target Name="QuitarWindows" AfterTargets="Publish">
+    <RemoveDir Directories="$(PublishDir)x86" />
+    <Delete Files="$(PublishDir)x64/leptonica-1.82.0.dll;$(PublishDir)x64/tesseract50.dll" />
+  </Target>
+</Project>

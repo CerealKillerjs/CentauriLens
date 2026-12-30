@@ -159,6 +159,14 @@ sealed class TesseractRecognizer : IRecognizer
     readonly TesseractEngine _e;
     readonly bool _thai; // el tailandés no separa palabras y el modelo pone un espacio tras cada signo
 
+    static TesseractRecognizer()
+    {
+        // El paquete pide «libdl», pero sin las herramientas de desarrollo Linux solo tiene libdl.so.2.
+        if (OperatingSystem.IsLinux())
+            NativeLibrary.SetDllImportResolver(typeof(TesseractEngine).Assembly,
+                (name, _, _) => name == "libdl" ? NativeLibrary.Load("libdl.so.2") : IntPtr.Zero);
+    }
+
     public TesseractRecognizer(string dir, string model)
     {
         // Sin diccionarios: con palabras muy largas (etíope, jemer…) la búsqueda se eterniza y apenas ayudan,
