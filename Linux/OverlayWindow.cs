@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using CentauriLens.Core;
 using SkiaSharp;
 using TextLayout = CentauriLens.Core.Layout;
@@ -21,7 +22,7 @@ sealed class OverlayWindow : Window
 {
     sealed record Tool(string Id, FormattedText Text, Rect Rect);
 
-    const string Hint = "Arrastra para elegir una zona. Esc para salir.";
+    const string Hint = "Arrastra para elegir una zona. O: opciones. Esc: salir.";
     static readonly IBrush Accent = Brush.Parse("#8AB4F8"), Panel = Brush.Parse("#202124"), PanelHover = Brush.Parse("#3C4043"),
         Veil = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0));
     static readonly Cursor Cross = new(StandardCursorType.Cross), Hand = new(StandardCursorType.Hand);
@@ -31,6 +32,7 @@ sealed class OverlayWindow : Window
     readonly OcrEngine _ocr;
     readonly CancellationTokenSource _closing = new();
     readonly Surface _surface;
+    ContextMenu? _menu;
 
     public Action CloseAll = () => { };
     public Func<IEnumerable<OverlayWindow>> Others = () => [];
@@ -40,6 +42,9 @@ sealed class OverlayWindow : Window
     Bitmap? _image;      // la parte de la captura que corresponde a este monitor
     SKRectI _part;
     Point _anchor;
+    Rect _area;          // área útil: el monitor sin paneles ni barras de tareas
+    bool _moved;
+    double? _barY;       // se decide una vez por selección, para que la barra no salte
     Rect _sel;           // en unidades de la ventana, no en píxeles
     bool _dragging;
     List<Tool> _tools = [];
@@ -71,7 +76,7 @@ sealed class OverlayWindow : Window
         Content = _surface = new Surface(this);
         _status = Hint;
         PositionChanged += (_, _) => FindPart();
-        SizeChanged += (_, _) => { FindPart(); if (!_sel.IsEmpty()) LayoutTools(); };
+        SizeChanged += (_, _) => { FindPart(); _barY = null; if (!_sel.IsEmpty()) LayoutTools(); };
         Deactivated += (_, _) => _dragging = false;
     }
 
@@ -79,29 +84,63 @@ sealed class OverlayWindow : Window
     {
         Position = screen.Bounds.Position;
         (Width, Height) = (screen.Bounds.Width / screen.Scaling, screen.Bounds.Height / screen.Scaling);
-        SetPart(screen);
+        SetPart(screen, screen.Bounds);
         WindowState = WindowState.FullScreen; // antes de mostrarla: si no, los gestores de mosaico la encajan como una más
         Show();
         Activate();
-        if (screen.IsPrimary && !Desktop.Wayland && TryGetPlatformHandle() is { } h)
-            Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (IsVisible && !IsActive && !Others().Any(o => o.IsActive)) X11.Focus(h.Handle); }, TimeSpan.FromMilliseconds(80));
+        if (!Desktop.Wayland) Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            CheckPlace(screen);
+            PositionChanged += (_, _) => CheckPlace(screen); // hay gestores que la mueven más tarde
+        }, TimeSpan.FromMilliseconds(80));
+    }
+
+    /// <summary>Corrige lo que algunos gestores de X11 hacen a su manera: el monitor y el foco.</summary>
+    void CheckPlace(Screen screen)
+    {
+        if (!IsVisible) return;
+        if (!_moved && !screen.Bounds.Contains(Position + new PixelPoint(2, 2)))
+        {
+            _moved = true; // un solo intento: si el gestor insiste, se queda donde la ponga
+            // XFCE pone a pantalla completa en el monitor del ratón: se saca, se lleva a su sitio y se repite.
+            WindowState = WindowState.Normal;
+            Position = screen.Bounds.Position;
+            WindowState = WindowState.FullScreen;
+        }
+        if (screen.IsPrimary && !IsActive && !Others().Any(o => o.IsActive) && TryGetPlatformHandle() is { } h) X11.Focus(h.Handle);
     }
 
     // El gestor de ventanas puede colocarla en un monitor distinto del pedido.
     void FindPart()
     {
-        if (IsVisible && Screens.ScreenFromPoint(Position + new PixelPoint(2, 2)) is { } s) SetPart(s);
+        if (!IsVisible || Screens.ScreenFromPoint(Position + new PixelPoint(2, 2)) is not { } s) return;
+        // Lo normal es que ocupe un monitor justo. Si el gestor le ha dado otro tamaño, se enseña lo que hay debajo de verdad.
+        var size = PixelSize.FromSize(ClientSize, s.Scaling);
+        bool exact = Math.Abs(size.Width - s.Bounds.Width) <= 2 && Math.Abs(size.Height - s.Bounds.Height) <= 2;
+        SetPart(s, exact ? s.Bounds : new PixelRect(Position, size));
     }
 
-    void SetPart(Screen screen)
+    void SetPart(Screen screen, PixelRect b)
     {
         // En Wayland con escala, la captura puede venir con más píxeles que los que declara XWayland.
         var all = Screens.All.Select(s => s.Bounds).Aggregate((a, b) => a.Union(b));
         double kx = _shot.Width / (double)all.Width, ky = _shot.Height / (double)all.Height;
-        var b = screen.Bounds;
         var part = new SKRectI((int)Math.Round((b.X - all.X) * kx), (int)Math.Round((b.Y - all.Y) * ky),
             (int)Math.Round((b.Right - all.X) * kx), (int)Math.Round((b.Bottom - all.Y) * ky));
         part.Intersect(new SKRectI(0, 0, _shot.Width, _shot.Height));
+        double k = screen.Scaling;
+        var w = screen.WorkingArea;
+        _area = new Rect((w.X - b.X) / k, (w.Y - b.Y) / k, w.Width / k, w.Height / k).Intersect(new Rect(0, 0, b.Width / k, b.Height / k));
+        if (_area.IsEmpty()) _area = new Rect(0, 0, b.Width / k, b.Height / k);
+        // Los menús se colocan dentro de una capa (un Canvas) de la ventana. Se recorta por abajo y por la derecha para que
+        // no tapen la barra de tareas; el origen no cambia, porque Avalonia calcula la posición desde el de la ventana.
+        // Como no son más altos que el área útil, los que no caben suben sin tapar un panel superior.
+        Resources["FlyoutThemeMaxHeight"] = _area.Height;
+        Styles.Clear();
+        Styles.Add(new Style(x => x.Is<Canvas>())
+        {
+            Setters = { new Setter(MarginProperty, new Thickness(0, 0, b.Width / k - _area.Right, b.Height / k - _area.Bottom)) }
+        });
         if (part == _part || part.IsEmpty) return;
         _part = part;
         _image?.Dispose();
@@ -117,6 +156,7 @@ sealed class OverlayWindow : Window
         base.OnPointerPressed(e);
         var p = e.GetPosition(_surface);
         var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (_menu is { IsOpen: true }) { _menu.Close(); return; }
         if (kind == PointerUpdateKind.RightButtonPressed)
         {
             if (_sel.IsEmpty() && Others().All(o => o._sel.IsEmpty())) CloseAll();
@@ -154,7 +194,13 @@ sealed class OverlayWindow : Window
         base.OnPointerReleased(e);
         if (!_dragging || e.InitialPressMouseButton != MouseButton.Left) return;
         _dragging = false;
-        if (_sel.Width < 8 || _sel.Height < 8) { Reset(); SetStatus(Hint); return; }
+        if (_sel.Width < 8 || _sel.Height < 8) 
+        {
+            bool click = _sel.Width < 2 && _sel.Height < 2;
+            Reset();
+            SetStatus(click ? Hint : "La zona es demasiado pequeña. Arrastra para elegir una mayor.");
+            return;
+        }
         LayoutTools();
     }
 
@@ -163,6 +209,11 @@ sealed class OverlayWindow : Window
         base.OnKeyDown(e);
         if (e.Handled) return; // la ha usado un menú abierto
         if (e.Key == Key.Escape) { CloseAll(); return; }
+        if (e.Key == Key.O && e.KeyModifiers == KeyModifiers.None && !_dragging)
+        {
+            (Others().FirstOrDefault(o => !o._sel.IsEmpty()) ?? this).ShowOptions();
+            return;
+        }
         // El teclado puede estar en la ventana de otro monitor.
         var target = _sel.IsEmpty() ? Others().FirstOrDefault(o => !o._sel.IsEmpty()) : this;
         target?.Shortcut(e);
@@ -199,14 +250,18 @@ sealed class OverlayWindow : Window
 
     void OpenMenu(string id, List<Entry> entries)
     {
-        var r = _tools.First(t => t.Id == id).Rect;
-        var menu = new ContextMenu
+        // Sin selección no hay barra: el menú sale bajo el aviso de arriba.
+        var r = _tools.FirstOrDefault(t => t.Id == id)?.Rect ?? new Rect(_area.Center.X - 90, _area.Y + 28, 180, 38);
+        _menu?.Close();
+        _menu = new ContextMenu
         {
             ItemsSource = Entry.Window(entries), Cursor = Cursor.Default, PlacementRect = r,
-            Placement = r.Center.Y < Bounds.Height / 2 ? PlacementMode.BottomEdgeAlignedLeft : PlacementMode.TopEdgeAlignedLeft
+            Placement = PlacementMode.BottomEdgeAlignedLeft
         };
-        menu.Open(_surface);
+        _menu.Open(_surface);
     }
+
+    public void ShowOptions() => OpenMenu("options", OptionsMenu());
 
     void Reset()
     {
@@ -218,6 +273,7 @@ sealed class OverlayWindow : Window
         _translated = null;
         _showOriginal = _busy = _dragging = false;
         _sel = default;
+        _barY = null;
         _tools = [];
         _hover = null;
         _status = "";
@@ -367,13 +423,10 @@ sealed class OverlayWindow : Window
             ("close", "✕"),
         ];
         const double h = 34, gap = 2, pad = 12, margin = 12;
-        var size = _surface.Bounds.Size;
         var labels = items.Select(i => Label(i.Text, i.Id is "search" or "translate" ? Accent : Brushes.White)).ToArray();
         double total = labels.Sum(l => l.Width + pad * 2) + gap * (items.Length - 1);
-        double x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, margin, Math.Max(margin, size.Width - total - margin));
-        double y = _sel.Bottom + margin;
-        if (y + h + margin > size.Height) y = _sel.Y - h - margin;
-        if (y < margin) y = size.Height - h - margin * 2;
+        double x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, _area.X + margin, Math.Max(_area.X + margin, _area.Right - total - margin));
+        double y = _barY ??= BarTop(x, total);
         _tools = [];
         for (int i = 0; i < items.Length; i++)
         {
@@ -384,7 +437,37 @@ sealed class OverlayWindow : Window
         _surface.InvalidateVisual();
     }
 
-    void SetStatus(string text)
+    /// <summary>Debajo de la selección; encima si allí no cabe o tapa menos; y dentro si no hay sitio fuera.</summary>
+    double BarTop(double x, double width)
+    {
+        const double h = 34, margin = 12, edge = 6; // el fondo de la barra sobresale 6 por cada lado
+        double below = _sel.Bottom + margin, above = _sel.Y - h - margin;
+        bool fitsBelow = below + h + edge <= _area.Bottom, fitsAbove = above - edge >= _area.Y;
+        if (!fitsBelow && !fitsAbove) return Math.Min(_sel.Bottom, _area.Bottom) - h - margin;
+        if (!fitsBelow || !fitsAbove) return fitsBelow ? below : above;
+        double Covered(double y) => Clutter(new Rect(x - edge, y - edge, width + edge * 2, h + edge * 2));
+        double under = Covered(below);
+        return under > 0.005 && Covered(above) < under / 4 ? above : below;
+    }
+
+    /// <summary>Qué parte de una zona tiene contenido: la proporción de píxeles que cambian respecto al vecino.</summary>
+    double Clutter(Rect zone)
+    {
+        double kx = _part.Width / _surface.Bounds.Width, ky = _part.Height / _surface.Bounds.Height;
+        int x0 = Math.Max(_part.Left + (int)(zone.X * kx), _part.Left), x1 = Math.Min(_part.Left + (int)(zone.Right * kx), _part.Right - 1);
+        int y0 = Math.Max(_part.Top + (int)(zone.Y * ky), _part.Top), y1 = Math.Min(_part.Top + (int)(zone.Bottom * ky), _part.Bottom);
+        var px = _shot.GetPixelSpan();
+        int changes = 0, total = 0;
+        for (int y = y0; y < y1; y += 2)
+            for (int x = x0; x < x1; x++, total++)
+            {
+                int i = y * _shot.RowBytes + x * 4;
+                if (Math.Abs(px[i] - px[i + 4]) + Math.Abs(px[i + 1] - px[i + 5]) + Math.Abs(px[i + 2] - px[i + 6]) > 60) changes++;
+            }
+        return total == 0 ? 0 : changes / (double)total;
+    }
+
+    public void SetStatus(string text)
     {
         _status = text;
         _surface.InvalidateVisual();
@@ -418,8 +501,8 @@ sealed class OverlayWindow : Window
         if (_status.Length == 0) return;
         var label = Label(_status, Brushes.White);
         double w = label.Width + 28, h = 34;
-        double x = bar.Width == 0 ? (size.Width - w) / 2 : bar.Center.X - w / 2, y = bar.Width == 0 ? 28 : bar.Bottom + 6;
-        if (y + h > size.Height) y = bar.Y - h - 6;
+        double x = bar.Width == 0 ? _area.Center.X - w / 2 : bar.Center.X - w / 2, y = bar.Width == 0 ? _area.Y + 28 : bar.Bottom + 6;
+        if (y + h > _area.Bottom) y = bar.Y - h - 6;
         var box = new Rect(Math.Round(Math.Clamp(x, 0, Math.Max(0, size.Width - w))), Math.Round(y), w, h);
         g.DrawRectangle(Panel, null, box, 10, 10);
         g.DrawText(label, box.Center - new Point(label.Width / 2, label.Height / 2));

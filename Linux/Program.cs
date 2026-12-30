@@ -8,29 +8,40 @@ static class Program
 {
     static int Main(string[] args)
     {
-        if (args.Any(a => a is "--help" or "-h" or "--ayuda"))
+        const string usage = """
+            Uso: centaurilens [opción]
+              (sin opciones)  abre CentauriLens; si ya está abierto, inicia un recorte
+              --capturar      inicia un recorte (también --capture)
+              --opciones      abre las opciones: tecla, inicio con la sesión y salir
+              --salir         cierra CentauriLens
+              --version       muestra la versión
+              --help          muestra esta ayuda (también -h y --ayuda)
+            """;
+        string? order = null;
+        switch (args)
         {
-            Console.WriteLine("""
-                Uso: centaurilens [opción]
-                  (sin opciones)  abre CentauriLens; si ya está abierto, inicia un recorte
-                  --capturar      inicia un recorte (también --capture)
-                  --salir         cierra CentauriLens
-                """);
-            return 0;
+            case []: break;
+            case ["--help" or "-h" or "--ayuda"]: Console.WriteLine(usage); return 0;
+            case ["--version"]: Console.WriteLine("CentauriLens " + typeof(Program).Assembly.GetName().Version!.ToString(3)); return 0;
+            case ["--capturar" or "--capture"]: order = "capturar"; break;
+            case ["--opciones"]: order = "opciones"; break;
+            case ["--salir"]: order = "salir"; break;
+            default:
+                Console.Error.WriteLine($"Opción no reconocida: {string.Join(' ', args)}\n\n{usage}");
+                return 2;
         }
-        bool quit = args.Contains("--salir"), capture = args.Any(a => a is "--capturar" or "--capture");
 
         // Abrirlo otra vez no crea un segundo proceso: le pasa el encargo al que ya está en marcha.
-        if (Instance.Send(quit ? "salir" : "capturar") || quit) return 0;
+        if (Instance.Send(order ?? "capturar") || order == "salir") return 0;
         using var instance = Instance.Listen();
-        if (instance is null) return Instance.Send("capturar") ? 0 : 1;
+        if (instance is null) return Instance.Send(order ?? "capturar") ? 0 : 1;
 
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
         {
             Console.Error.WriteLine("CentauriLens necesita una sesión gráfica con X11 o XWayland (la variable DISPLAY está vacía).");
             return 1;
         }
-        return AppBuilder.Configure(() => new App(instance, capture))
+        return AppBuilder.Configure(() => new App(instance, order))
             .UseX11().UseSkia().UseHarfBuzz()
             // Los menús se pintan dentro de la propia ventana: así no dependen de cómo trate cada escritorio las emergentes.
             .With(new X11PlatformOptions { OverlayPopups = true, WmClass = Desktop.AppId, EnableSessionManagement = false })

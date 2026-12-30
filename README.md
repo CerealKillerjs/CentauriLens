@@ -59,7 +59,7 @@ The program isn't code-signed, so Windows may show a warning the first time: cho
 For 64-bit Intel/AMD computers. Get one of these from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest):
 
 - **Debian, Ubuntu, Mint and similar:** the `.deb` file. Install it with `sudo apt install ./centaurilens_*_amd64.deb`, then open CentauriLens from the applications menu.
-- **Any other distribution:** the `.AppImage` file. Allow it to run (`chmod +x CentauriLens-*.AppImage`) and open it. It adds itself to the applications menu.
+- **Any other distribution:** the `.AppImage` file. Allow it to run (`chmod +x CentauriLens-*.AppImage`) and open it. It adds itself to the applications menu, unless the `.deb` is already installed.
 
 How the hotkey and the capture work depends on your desktop:
 
@@ -70,7 +70,7 @@ How the hotkey and the capture work depends on your desktop:
 | KDE Plasma on Wayland | Plasma asks you to choose or confirm the key | Plasma may ask for permission |
 | Sway, Hyprland and others | Bind a key to `centaurilens --capturar` in your desktop's settings | Desktop portal, or `grim` if it is installed |
 
-If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. If your panel doesn't show tray icons, the same options are under **Opciones** in the capture toolbar. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
+If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. If your desktop doesn't show tray icons, CentauriLens tells you when it starts; press `O` during a capture, or run `centaurilens --opciones`, to open the options. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
 
 The interface is currently in Spanish only.
 

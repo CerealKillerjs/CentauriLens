@@ -9,7 +9,7 @@ using CentauriLens.Core;
 
 namespace CentauriLens;
 
-sealed class App(Instance instance, bool captureNow) : Application
+sealed class App(Instance instance, string? firstOrder) : Application
 {
     readonly Settings _settings = Settings.Load();
     readonly OcrEngine _ocr = new();
@@ -33,7 +33,12 @@ sealed class App(Instance instance, bool captureNow) : Application
         _tray.Clicked += (_, _) => Capture();
         TrayIcon.SetIcons(this, [_tray]);
         UpdateTray();
-        instance.Received += order => Dispatcher.UIThread.Post(() => { if (order == "salir") Quit(); else Capture(); });
+        instance.Received += order => Dispatcher.UIThread.Post(() =>
+        {
+            if (order == "salir") Quit();
+            else if (order == "opciones") ShowOptions();
+            else Capture();
+        });
         lifetime.Exit += (_, _) => _hotkeys.Dispose();
         // Un fallo suelto no debe cerrar un programa que vive en segundo plano.
         Dispatcher.UIThread.UnhandledException += (_, e) => { e.Handled = true; Console.Error.WriteLine(e.Exception); _ = Desktop.NotifyAsync("Error: " + e.Exception.Message); };
@@ -43,18 +48,22 @@ sealed class App(Instance instance, bool captureNow) : Application
 
     async Task StartAsync()
     {
-        if (captureNow) Capture();
+        if (firstOrder == "opciones") ShowOptions();
+        else if (firstOrder is not null) Capture();
         _ = Task.Run(Desktop.AddToMenu);
         await _hotkeys.StartAsync(_settings.Hotkey);
         UpdateTray();
-        if (captureNow) return;
+        if (firstOrder is not null) return;
+        bool tray = await Desktop.HasTrayAsync();
+        // Sin icono a la vista, este aviso es lo único que dice que CentauriLens está en marcha.
+        string options = tray ? "" : " Para las opciones, pulsa O durante el recorte.";
         if (_hotkeys.Active is null)
             await Desktop.NotifyAsync(_hotkeys.CanChoose
-                ? "No he podido reservar ninguna tecla F. Haz clic en el icono del panel para capturar."
+                ? "No he podido reservar ninguna tecla F. " + (tray ? "Haz clic en el icono del panel para capturar." : "Para capturar, abre CentauriLens otra vez desde el menú de aplicaciones.")
                 : _hotkeys.Registered ? "Falta elegir la tecla: en los ajustes de atajos del sistema, asigna una (por ejemplo F7) a «Recortar la pantalla»."
                 : "Este escritorio no deja reservar teclas. En sus ajustes, asigna una tecla al comando «centaurilens --capturar».");
-        else if (!_settings.Welcomed || (_settings.Hotkey is { } wanted && wanted != _hotkeys.Active))
-            await Desktop.NotifyAsync($"Pulsa {_hotkeys.Active} para recortar la pantalla, buscar o traducir.");
+        else if (!tray || !_settings.Welcomed || (_settings.Hotkey is { } wanted && wanted != _hotkeys.Active))
+            await Desktop.NotifyAsync($"Pulsa {_hotkeys.Active} para recortar la pantalla, buscar o traducir.{options}");
         _settings.Welcomed = true;
         _settings.Save();
     }
@@ -79,10 +88,26 @@ sealed class App(Instance instance, bool captureNow) : Application
         var menu = new List<Entry>();
         if (_hotkeys.CanChoose)
             menu.Add(new("Tecla de captura", null, false, Hotkeys.Choices.Select(f => new Entry($"F{f}", () => ChooseKey(f), _hotkeys.Active == $"F{f}")).ToList()));
-        menu.Add(new("Iniciar con la sesión", () => { Desktop.RunAtLogin = !Desktop.RunAtLogin; UpdateTray(); }, Desktop.RunAtLogin));
+        menu.Add(new("Iniciar con la sesión", ToggleRunAtLogin, Desktop.RunAtLogin));
         menu.Add(Entry.Separator);
         menu.Add(new("Salir de CentauriLens", Quit));
         return menu;
+    }
+
+    void ToggleRunAtLogin()
+    {
+        bool wanted = !Desktop.RunAtLogin;
+        Desktop.RunAtLogin = wanted;
+        UpdateTray();
+        Tell(Desktop.RunAtLogin != wanted ? "No se pudo cambiar el inicio con la sesión."
+            : wanted ? "CentauriLens se abrirá al iniciar la sesión." : "CentauriLens ya no se abrirá al iniciar la sesión.");
+    }
+
+    /// <summary>Confirma un cambio en la ventana de recorte, que taparía una notificación, o con una notificación si está cerrada.</summary>
+    void Tell(string text)
+    {
+        if (_overlays.Count == 0) _ = Desktop.NotifyAsync(text);
+        else (_overlays.FirstOrDefault(o => o.IsActive) ?? _overlays[0]).SetStatus(text);
     }
 
     void SetLanguage(string code)
@@ -99,8 +124,9 @@ sealed class App(Instance instance, bool captureNow) : Application
             _settings.Hotkey = $"F{f}";
             _settings.Save();
             UpdateTray();
+            Tell($"Tecla de captura: F{f}.");
         }
-        else await Desktop.NotifyAsync($"F{f} la está usando otro programa. Elige otra tecla.");
+        else Tell($"F{f} la está usando otro programa. Elige otra tecla.");
     }
 
     void Quit()
@@ -113,7 +139,18 @@ sealed class App(Instance instance, bool captureNow) : Application
 
     async void Capture()
     {
-        if (_overlays.Count > 0) { CloseOverlays(); return; }
+        if (_overlays.Count > 0) CloseOverlays();
+        else await OpenAsync();
+    }
+
+    async void ShowOptions()
+    {
+        if (_overlays.Count == 0) await OpenAsync();
+        _overlays.FirstOrDefault()?.ShowOptions();
+    }
+
+    async Task OpenAsync()
+    {
         if (_capturing) return;
         _capturing = true;
         try
@@ -135,7 +172,12 @@ sealed class App(Instance instance, bool captureNow) : Application
                 o.Others = () => _overlays.Where(x => x != o);
                 o.LanguageMenu = pick => Settings.LanguageMenu(_settings.TargetLang, code => { SetLanguage(code); pick(); });
                 o.OptionsMenu = OptionsMenu;
-                o.Closed += (_, _) => { if (--open == 0) shot.Dispose(); };
+                o.Closed += (_, _) =>
+                {
+                    // Alt+F4 o el gestor de ventanas cierran solo una y sin pasar por CloseOverlays.
+                    if (_overlays.Remove(o)) CloseOverlays();
+                    if (--open == 0) shot.Dispose();
+                };
                 o.ShowOn(screen);
             }
         }

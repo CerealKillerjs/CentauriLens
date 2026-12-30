@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Tmds.DBus.Protocol;
 
 namespace CentauriLens;
@@ -36,23 +37,45 @@ static class Desktop
         }
     }
 
+    /// <summary>El lanzador del paquete instalado, si lo hay.</summary>
+    static bool Installed => (Env("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share").Split(':')
+        .Any(d => d.Length > 0 && File.Exists(Path.Combine(d, "applications", AppId + ".desktop")));
+
     /// <summary>
     /// Una AppImage no se instala: se apunta ella misma en el menú de aplicaciones. Además, algunos
     /// escritorios solo recuerdan los permisos de los programas que están en ese menú.
     /// </summary>
     public static void AddToMenu()
     {
-        if (Env("APPIMAGE") is null) return;
+        string launcher = Path.Combine(DataHome, "applications", AppId + ".desktop");
         try
         {
+            // El inicio automático apunta a un archivo concreto: se corrige si ya no está.
+            if (RunAtLogin && !File.Exists(Target(AutostartFile))) RunAtLogin = true;
+            if (Installed)
+            {
+                // Un lanzador de la AppImage taparía al del paquete, que es el que se actualiza con el sistema.
+                if (File.Exists(launcher) && File.ReadAllText(launcher).Contains(Signature)) File.Delete(launcher);
+                return;
+            }
+            if (Env("APPIMAGE") is null) return;
             string icon = Path.Combine(DataHome, "icons/hicolor/256x256/apps", AppId + ".png");
             Directory.CreateDirectory(Path.GetDirectoryName(icon)!);
             using (var from = typeof(Desktop).Assembly.GetManifestResourceStream("icon.png")!)
             using (var to = File.Create(icon)) from.CopyTo(to);
-            WriteEntry(Path.Combine(DataHome, "applications", AppId + ".desktop"), "");
-            if (RunAtLogin) RunAtLogin = true; // por si el archivo ha cambiado de carpeta
+            WriteEntry(launcher, "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // Comienzo de los lanzadores escritos aquí: los del paquete, o los que haya hecho el usuario, no lo llevan.
+    const string Signature = "Comment=Recorta la pantalla para buscar o traducir\nExec=\"";
+
+    /// <summary>El programa al que apunta un lanzador escrito por WriteEntry.</summary>
+    static string? Target(string path)
+    {
+        var m = Regex.Match(File.ReadAllText(path), "^Exec=\"(.*)\"$", RegexOptions.Multiline);
+        return m.Success ? Regex.Replace(m.Groups[1].Value, @"\\\\(\\\\|.)", c => c.Groups[1].Value[..1]).Replace("%%", "%") : null;
     }
 
     static void WriteEntry(string path, string extra)
@@ -61,8 +84,7 @@ static class Desktop
         // En Exec van entre comillas y con estos signos escapados dos veces: una por Exec y otra por ser una cadena.
         string exe = Executable.Replace("%", "%%");
         foreach (var c in new[] { "\\", "\"", "`", "$" }) exe = exe.Replace(c, "\\\\" + (c == "\\" ? "\\\\" : c));
-        File.WriteAllText(path, $"[Desktop Entry]\nType=Application\nName=CentauriLens\nComment=Recorta la pantalla para buscar o traducir\n" +
-            $"Exec=\"{exe}\"\nIcon={AppId}\nTerminal=false\nCategories=Utility;\nStartupNotify=false\nStartupWMClass={AppId}\n{extra}");
+        File.WriteAllText(path, $"[Desktop Entry]\nType=Application\nName=CentauriLens\n{Signature}{exe}\"\nIcon={AppId}\nTerminal=false\nCategories=Utility;\nStartupNotify=false\nStartupWMClass={AppId}\n{extra}");
     }
 
     // ---------- Programas externos ----------
@@ -107,6 +129,27 @@ static class Desktop
             w.WriteArray(Array.Empty<string>());
             w.WriteDictionary(new Dictionary<string, VariantValue> { ["desktop-entry"] = AppId });
             w.WriteInt32(6000);
+            return w.CreateMessage();
+        }
+    }
+
+    /// <summary>Si el escritorio tiene dónde enseñar el icono. XFCE, por ejemplo, puede no tenerlo.</summary>
+    public static async Task<bool> HasTrayAsync()
+    {
+        const string watcher = "org.kde.StatusNotifierWatcher";
+        try
+        {
+            var bus = await BusAsync();
+            return await bus.CallMethodAsync(Message(bus), (Message m, object? _) => m.GetBodyReader().ReadVariantValue().GetBool(), null);
+        }
+        catch (Exception e) when (e is DBusExceptionBase or InvalidOperationException or IOException) { return false; }
+
+        static MessageBuffer Message(DBusConnection bus)
+        {
+            using var w = bus.GetMessageWriter();
+            w.WriteMethodCallHeader(watcher, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get", "ss");
+            w.WriteString(watcher);
+            w.WriteString("IsStatusNotifierHostRegistered");
             return w.CreateMessage();
         }
     }
