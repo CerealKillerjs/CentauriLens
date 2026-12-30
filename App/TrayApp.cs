@@ -23,7 +23,11 @@ sealed class TrayApp : ApplicationContext
         using (var s = typeof(TrayApp).Assembly.GetManifestResourceStream("icon.ico")!) icon = new Icon(s, SystemInformation.SmallIconSize);
 
         _capture.Click += (_, _) => Capture();
-        _login.Click += (_, _) => Settings.RunAtLogin = !Settings.RunAtLogin;
+        _login.Click += (_, _) =>
+        {
+            bool on = Settings.RunAtLogin = !Settings.RunAtLogin;
+            Notify(on ? "CentauriLens se abrirá al iniciar Windows." : "CentauriLens ya no se abrirá al iniciar Windows.");
+        };
         foreach (var k in Candidates.OrderBy(k => k))
             _keys.DropDownItems.Add(new ToolStripMenuItem(k.ToString(), null, (_, _) => ChooseKey(k)) { Tag = k });
 
@@ -34,7 +38,12 @@ sealed class TrayApp : ApplicationContext
         menu.Opening += (_, _) =>
         {
             foreach (ToolStripMenuItem i in _keys.DropDownItems) i.Checked = (Keys)i.Tag! == _active;
-            Settings.FillLanguageMenu(_langs.DropDownItems, _settings.TargetLang, code => { _settings.TargetLang = code; _settings.Save(); });
+            Settings.FillLanguageMenu(_langs.DropDownItems, _settings.TargetLang, code =>
+            {
+                _settings.TargetLang = code;
+                _settings.Save();
+                Notify($"Se traducirá a {Settings.LangName(code).ToLower()}.");
+            });
             _login.Checked = Settings.RunAtLogin;
         };
         _tray = new NotifyIcon { Icon = icon, ContextMenuStrip = menu, Visible = true };
@@ -68,6 +77,7 @@ sealed class TrayApp : ApplicationContext
         _settings.Hotkey = k.ToString();
         _settings.Save();
         UpdateKeyText();
+        Notify($"Ahora se recorta con {k}.");
     }
 
     void UpdateKeyText()
