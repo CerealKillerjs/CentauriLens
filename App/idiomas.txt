@@ -1,0 +1,249 @@
+ab	Abjasio
+ace	Achenés
+ach	Acoli
+aa	Afar
+af	Afrikáans
+ay	Aimara
+sq	Albanés
+de	Alemán
+alz	Alur
+am	Amárico
+ar	Árabe
+hy	Armenio
+as	Asamés
+awa	Avadhi
+av	Avar
+az	Azerbaiyano
+ban	Balinés
+bal	Baluchi
+bm	Bambara
+ba	Baskir
+btx	Batak karo
+bts	Batak simalungun
+bbc	Batak toba
+bci	Baulé
+bem	Bemba
+bn	Bengalí
+bew	Betawi
+bho	Bhoyapurí
+bik	Bicol
+be	Bielorruso
+my	Birmano
+bs	Bosnio
+br	Bretón
+bg	Búlgaro
+bua	Buriato
+kn	Canarés
+yue	Cantonés
+ca	Catalán
+ceb	Cebuano
+ch	Chamorro
+ce	Checheno
+cs	Checo
+ny	Chichewa
+cnh	Chin hakha
+zh-CN	Chino (simplificado)
+zh-TW	Chino (tradicional)
+cv	Chuvasio
+si	Cingalés
+ko	Coreano
+co	Corso
+ht	Criollo haitiano
+mfe	Criollo mauriciano
+crs	Criollo seychellense
+hr	Croata
+da	Danés
+fa-AF	Dari
+din	Dinka
+dyu	Diula
+dv	Divehi
+doi	Dogri
+dov	Dombe
+dz	Dzongkha
+sk	Eslovaco
+sl	Esloveno
+es	Español
+eo	Esperanto
+et	Estonio
+eu	Euskera
+ee	Ewé
+fo	Feroés
+tl	Filipino (tagalo)
+fi	Finés
+fj	Fiyiano
+fon	Fon
+fr	Francés
+fr-CA	Francés (Canadá)
+fy	Frisón occidental
+fur	Friulano
+ff	Fula
+gaa	Ga
+gd	Gaélico escocés
+cy	Galés
+gl	Gallego
+lg	Ganda
+ka	Georgiano
+el	Griego
+kl	Groenlandés
+gn	Guaraní
+gu	Guyaratí
+ha	Hausa
+haw	Hawaiano
+iw	Hebreo
+hil	Hiligaynon
+hi	Hindi
+hmn	Hmong
+hu	Húngaro
+hrx	Hunsrik
+iba	Iban
+ig	Igbo
+ilo	Ilocano
+id	Indonesio
+en	Inglés
+iu-Latn	Inuktut (latino)
+iu	Inuktut (silábico)
+ga	Irlandés
+is	Islandés
+it	Italiano
+ja	Japonés
+jw	Javanés
+km	Jemer
+kac	Kachin
+kr	Kanuri
+kk	Kazajo
+kha	Khasi
+cgg	Kiga
+rw	Kinyarwanda
+ky	Kirguís
+rn	Kirundi
+ktu	Kituba
+trp	Kokborok
+kv	Komi
+kg	Kongo
+gom	Konkani
+kri	Krio
+ku	Kurdo (kurmanji)
+ckb	Kurdo (sorani)
+lo	Lao
+ltg	Latgaliano
+la	Latín
+lv	Letón
+lij	Ligur
+li	Limburgués
+ln	Lingala
+lt	Lituano
+lmo	Lombardo
+lua	Luba-lulua
+luo	Luo
+lb	Luxemburgués
+mak	Macasar
+mk	Macedonio
+mad	Madurés
+mai	Maithili
+ml	Malayálam
+ms	Malayo
+ms-Arab	Malayo (jawi)
+mg	Malgache
+mt	Maltés
+mam	Mam
+gv	Manés
+mi	Maorí
+mr	Maratí
+chm	Mari de las praderas
+mh	Marshalés
+mwr	Marwari
+yua	Maya yucateco
+mni-Mtei	Meitei (manipurí)
+min	Minangkabau
+lus	Mizo
+mn	Mongol
+bm-Nkoo	N'ko
+nhe	Náhuatl (Huasteca oriental)
+ndc-ZW	Ndau
+nr	Ndebele del sur
+nl	Neerlandés
+ne	Nepalí
+new	Newari
+no	Noruego
+nus	Nuer
+oc	Occitano
+or	Odia (oriya)
+om	Oromo
+os	Osético
+pam	Pampanga
+pag	Pangasinán
+pa	Panyabí (gurmuji)
+pa-Arab	Panyabí (shahmukhi)
+pap	Papiamento
+ps	Pastún
+jam	Patois jamaicano
+fa	Persa
+pl	Polaco
+pt	Portugués (Brasil)
+pt-PT	Portugués (Portugal)
+qu	Quechua
+kek	Quekchí
+rom	Romaní
+ro	Rumano
+ru	Ruso
+sah	Sakha
+se	Sami septentrional
+sm	Samoano
+sg	Sango
+sa	Sánscrito
+sat-Latn	Santalí (latino)
+sat	Santalí (ol chiki)
+sr	Serbio
+tn	Setsuana
+shn	Shan
+sn	Shona
+scn	Siciliano
+szl	Silesio
+sd	Sindi
+so	Somalí
+st	Sotho meridional
+nso	Sotho septentrional
+sw	Suajili
+ss	Suazi
+sv	Sueco
+su	Sundanés
+sus	Susu
+ty	Tahitiano
+th	Tailandés
+ber-Latn	Tamazight (latino)
+ber	Tamazight (tifinagh)
+ta	Tamil
+tt	Tártaro
+crh	Tártaro de Crimea (cirílico)
+crh-Latn	Tártaro de Crimea (latino)
+tg	Tayiko
+te	Telugu
+tet	Tetún
+bo	Tibetano
+ti	Tigriña
+tiv	Tiv
+tpi	Tok pisin
+to	Tongano
+chk	Trukés
+ts	Tsonga
+tcy	Tulu
+tum	Tumbuka
+tr	Turco
+tk	Turcomano
+tyv	Tuviniano
+ak	Twi (akan)
+uk	Ucraniano
+udm	Udmurt
+ug	Uigur
+ur	Urdu
+uz	Uzbeko
+ve	Venda
+vec	Véneto
+vi	Vietnamita
+war	Waray
+wo	Wólof
+xh	Xhosa
+yi	Yidis
+yo	Yoruba
+zap	Zapoteco
+zu	Zulú

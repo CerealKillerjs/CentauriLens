@@ -1,0 +1,25 @@
+CENTAURILENS
+
+Instalar: descomprime la carpeta donde quieras y abre CentauriLens.exe.
+Queda un icono junto al reloj. No necesita instalar nada más (Windows 10/11 de 64 bits).
+
+Uso
+  F7                  congela la pantalla; arrastra para elegir una zona
+  Enter o B           buscar en Google Lens (se abre en tu navegador)
+  T                   traducir encima de la imagen; otra vez T: ver original
+  C                   copiar el texto (o la traducción)
+  Ctrl+C              copiar la imagen
+  Esc                 salir      Clic derecho: elegir otra zona
+
+Si F7 está ocupada, usa la primera tecla F libre y te avisa.
+Clic derecho en el icono: cambiar tecla, idioma de destino e iniciar con Windows.
+
+Privacidad
+  El texto se reconoce en tu PC. Al traducir se envía solo el texto a Google Translate.
+  Al buscar se envía el recorte a Google Lens. No se guarda ninguna imagen en disco.
+
+Idiomas: lee y traduce los 249 de Google Traductor, en sus 31 alfabetos, y detecta solo cuál es.
+El texto manuscrito o en vertical puede fallar.
+
+Componentes: .NET, ONNX Runtime y SkiaSharp (MIT); RapidOcrNet, PP-OCR, Tesseract y sus modelos
+(Apache-2.0); Leptonica (BSD-2-Clause); entorno de Visual C++ (redistribuible de Microsoft).

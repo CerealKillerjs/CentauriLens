@@ -1,0 +1,449 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using CentauriLens.Core;
+using TextLayout = CentauriLens.Core.Layout;
+
+namespace CentauriLens;
+
+/// <summary>Pantalla congelada sobre la que se elige la zona y se muestran las acciones y la traducción.</summary>
+sealed class OverlayForm : Form
+{
+    sealed record Tool(string Id, string Text, Rectangle Rect);
+
+    static readonly Color Accent = Color.FromArgb(138, 180, 248), Panel = Color.FromArgb(32, 33, 36), PanelHover = Color.FromArgb(60, 64, 67);
+
+    readonly Bitmap _shot, _dim;
+    readonly Rectangle _area;
+    readonly Settings _settings;
+    readonly OcrEngine _ocr;
+    readonly CancellationTokenSource _closing = new();
+    readonly ContextMenuStrip _langMenu = new();
+
+    Point _anchor;
+    Rectangle _sel;
+    bool _dragging;
+    List<Tool> _tools = [];
+    string? _hover;
+    string _status = "";
+    Rectangle _statusRect;
+    float _scale = 1;
+    Task<List<OcrLine>>? _lines;
+    CancellationTokenSource? _work;
+    List<Paragraph>? _paragraphs;
+    Bitmap? _translated;
+    bool _showOriginal, _busy;
+
+    public OverlayForm(Bitmap shot, Rectangle area, Settings settings, OcrEngine ocr)
+    {
+        (_shot, _area, _settings, _ocr) = (shot, area, settings, ocr);
+        _dim = new Bitmap(shot.Width, shot.Height, PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(_dim))
+        {
+            g.DrawImageUnscaled(shot, 0, 0);
+            using var veil = new SolidBrush(Color.FromArgb(110, 0, 0, 0));
+            g.FillRectangle(veil, 0, 0, shot.Width, shot.Height);
+        }
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+        KeyPreview = true;
+        Cursor = Cursors.Cross;
+        Text = "CentauriLens";
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Bounds = area;
+        _scale = Native.ScaleAt(Cursor.Position);
+        ShowHint("Arrastra para elegir una zona. Esc para salir.");
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get { var p = base.CreateParams; p.ExStyle |= 0x80; return p; } // fuera de Alt+Tab
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == Native.WM_DPICHANGED) return; // se trabaja siempre en píxeles reales
+        base.WndProc(ref m);
+    }
+
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Bounds = _area; }
+
+    int S(float v) => (int)MathF.Round(v * _scale);
+    Font UiFont() => new("Segoe UI", 14 * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+    // ---------- Ratón y teclado ----------
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Right)
+        {
+            if (_sel.IsEmpty) Close(); else Reset();
+            return;
+        }
+        if (e.Button != MouseButtons.Left) return;
+        if (_tools.FirstOrDefault(t => t.Rect.Contains(e.Location)) is { } tool) { Run(tool.Id); return; }
+        if (ToolBarRect().Contains(e.Location)) return;
+        Reset();
+        _anchor = e.Location;
+        _dragging = true;
+        _status = "";
+        Invalidate();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (_dragging)
+        {
+            var old = _sel;
+            _sel = Rectangle.Intersect(ClientRectangle, Rectangle.FromLTRB(
+                Math.Min(_anchor.X, e.X), Math.Min(_anchor.Y, e.Y), Math.Max(_anchor.X, e.X), Math.Max(_anchor.Y, e.Y)));
+            var dirty = old.IsEmpty ? _sel : Rectangle.Union(old, _sel);
+            dirty.Inflate(6, 6);
+            Invalidate(dirty);
+            return;
+        }
+        string? hover = _tools.FirstOrDefault(t => t.Rect.Contains(e.Location))?.Id;
+        if (hover == _hover) return;
+        _hover = hover;
+        Cursor = hover is null ? Cursors.Cross : Cursors.Hand;
+        Invalidate(ToolBarRect());
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (!_dragging || e.Button != MouseButtons.Left) return;
+        _dragging = false;
+        if (_sel.Width < 8 || _sel.Height < 8) { Reset(); ShowHint("Arrastra para elegir una zona. Esc para salir."); return; }
+        var c = new Point(_sel.X + _sel.Width / 2 + _area.X, _sel.Y + _sel.Height / 2 + _area.Y);
+        _scale = Native.ScaleAt(c);
+        LayoutTools();
+        Invalidate();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape) { Close(); return; }
+        if (_sel.IsEmpty || _dragging) return;
+        if (e.Control && e.KeyCode == Keys.C) { Run("image"); return; }
+        switch (e.KeyCode)
+        {
+            case Keys.Enter or Keys.B: Run("search"); break;
+            case Keys.T: Run("translate"); break;
+            case Keys.C: Run("copy"); break;
+        }
+    }
+
+    void Run(string id)
+    {
+        switch (id)
+        {
+            case "search": Search(); break;
+            case "translate":
+                if (_translated is null) _ = TranslateAsync();
+                else { _showOriginal = !_showOriginal; LayoutTools(); Invalidate(); }
+                break;
+            case "lang":
+                var r = _tools.First(t => t.Id == "lang").Rect;
+                Settings.FillLanguageMenu(_langMenu.Items, _settings.TargetLang, code =>
+                {
+                    _settings.TargetLang = code;
+                    _settings.Save();
+                    LayoutTools();
+                    _ = TranslateAsync();
+                });
+                _langMenu.Show(this, new Point(r.X, r.Bottom + 4));
+                break;
+            case "copy": _ = CopyTextAsync(); break;
+            case "image":
+                using (var b = Crop()) SetClipboard(() => Clipboard.SetImage(b), "Imagen copiada.");
+                break;
+            case "close": Close(); break;
+        }
+    }
+
+    void Reset()
+    {
+        _work?.Cancel();
+        _work = null;
+        _lines = null;
+        _paragraphs = null;
+        _translated?.Dispose();
+        _translated = null;
+        _showOriginal = _busy = false;
+        _sel = Rectangle.Empty;
+        _tools = [];
+        _hover = null;
+        _status = "";
+        Cursor = Cursors.Cross;
+        Invalidate();
+    }
+
+    // ---------- Acciones ----------
+
+    Bitmap Crop() => _shot.Clone(_sel, PixelFormat.Format24bppRgb);
+
+    static byte[] Encode(Bitmap b, bool jpeg)
+    {
+        using var ms = new MemoryStream();
+        if (jpeg)
+        {
+            using var p = new EncoderParameters(1);
+            p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
+            b.Save(ms, ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid), p);
+        }
+        else b.Save(ms, ImageFormat.Png);
+        return ms.ToArray();
+    }
+
+    void Search()
+    {
+        using var crop = Crop();
+        float k = Math.Min(1f, 1600f / Math.Max(crop.Width, crop.Height));
+        using var send = k < 1 ? Shrink(crop, k) : (Bitmap)crop.Clone();
+        bool jpeg = send.Width * send.Height > 600_000;
+        try
+        {
+            string url = LensLauncher.Start(Encode(send, jpeg), jpeg ? "image/jpeg" : "image/png", send.Width, send.Height, "es");
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Close();
+        }
+        catch (Exception e) { SetStatus("No se pudo abrir el navegador: " + e.Message); }
+    }
+
+    static Bitmap Shrink(Bitmap src, float k)
+    {
+        var dst = new Bitmap(Math.Max(1, (int)(src.Width * k)), Math.Max(1, (int)(src.Height * k)), PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(dst);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(src, new Rectangle(0, 0, dst.Width, dst.Height));
+        return dst;
+    }
+
+    Task<List<OcrLine>> ReadLines(CancellationToken ct)
+    {
+        if (_lines is { IsFaulted: false, IsCanceled: false }) return _lines;
+        using var crop = Crop();
+        return _lines = _ocr.ReadAsync(Encode(crop, false), ct);
+    }
+
+    CancellationToken NewWork()
+    {
+        _work ??= CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        return _work.Token;
+    }
+
+    async Task TranslateAsync()
+    {
+        if (_busy || _sel.IsEmpty) return;
+        _busy = true;
+        var ct = NewWork();
+        string lang = _settings.TargetLang;
+        try
+        {
+            SetStatus("Leyendo el texto…");
+            var lines = await ReadLines(ct);
+            if (ct.IsCancellationRequested) return;
+            if (lines.Count == 0) { SetStatus("No he encontrado texto en esta zona."); return; }
+            SetStatus("Traduciendo…");
+            var ps = TextLayout.Group(lines);
+            await new Translator().TranslateAsync(ps, lang, ct);
+            if (ct.IsCancellationRequested) return;
+            using var crop = Crop();
+            var image = TranslationPainter.Render(crop, ps);
+            _translated?.Dispose();
+            (_translated, _paragraphs, _showOriginal) = (image, ps, false);
+            LayoutTools();
+            SetStatus(ps.All(p => p.SourceLang.Split('-')[0] == lang.Split('-')[0]) ? $"El texto ya está en {Settings.LangName(lang).ToLower()}." : "");
+            Invalidate();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        { SetStatus("No se pudo conectar con Google Translate. Revisa tu conexión."); }
+        catch (Exception e) { SetStatus("No se pudo traducir: " + e.Message); }
+        finally { if (!ct.IsCancellationRequested) _busy = false; }
+    }
+
+    async Task CopyTextAsync()
+    {
+        if (_busy) return;
+        if (_translated is not null && !_showOriginal)
+        {
+            string t = string.Join(Environment.NewLine, _paragraphs!.Select(p => p.Translation));
+            SetClipboard(() => Clipboard.SetText(t), "Traducción copiada.");
+            return;
+        }
+        _busy = true;
+        var ct = NewWork();
+        try
+        {
+            SetStatus("Leyendo el texto…");
+            var lines = await ReadLines(ct);
+            if (ct.IsCancellationRequested) return;
+            if (lines.Count == 0) SetStatus("No he encontrado texto en esta zona.");
+            else SetClipboard(() => Clipboard.SetText(TextLayout.PlainText(lines)), "Texto copiado.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception e) { SetStatus("No se pudo leer el texto: " + e.Message); }
+        finally { if (!ct.IsCancellationRequested) _busy = false; }
+    }
+
+    void SetClipboard(Action set, string done)
+    {
+        try { set(); SetStatus(done); }
+        catch (System.Runtime.InteropServices.ExternalException) { SetStatus("El portapapeles está ocupado. Prueba otra vez."); }
+    }
+
+    // ---------- Disposición y pintura ----------
+
+    Rectangle MonitorRect(Point client)
+    {
+        var r = Screen.FromPoint(new Point(client.X + _area.X, client.Y + _area.Y)).Bounds;
+        r.Offset(-_area.X, -_area.Y);
+        return r;
+    }
+
+    Rectangle ToolBarRect()
+    {
+        if (_tools.Count == 0) return Rectangle.Empty;
+        var r = Rectangle.Union(_tools[0].Rect, _tools[^1].Rect);
+        r.Inflate(S(6), S(6));
+        return r;
+    }
+
+    void LayoutTools()
+    {
+        if (_sel.IsEmpty) return;
+        (string, string)[] items =
+        [
+            ("search", "Buscar en Google Lens"),
+            ("translate", _translated is null ? "Traducir" : _showOriginal ? "Ver traducción" : "Ver original"),
+            ("lang", Settings.LangName(_settings.TargetLang) + " ▾"),
+            ("copy", _translated is not null && !_showOriginal ? "Copiar traducción" : "Copiar texto"),
+            ("image", "Copiar imagen"),
+            ("close", "✕"),
+        ];
+        using var font = UiFont();
+        int h = S(34), gap = S(2), pad = S(12), margin = S(12);
+        var widths = items.Select(i => TextRenderer.MeasureText(i.Item2, font, Size.Empty, TextFormatFlags.NoPadding).Width + pad * 2).ToArray();
+        int total = widths.Sum() + gap * (items.Length - 1);
+        var mon = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
+        int x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, mon.X + margin, Math.Max(mon.X + margin, mon.Right - total - margin));
+        int y = _sel.Bottom + margin;
+        if (y + h + margin > mon.Bottom) y = _sel.Y - h - margin;
+        if (y < mon.Y + margin) y = mon.Bottom - h - margin * 2;
+        var old = ToolBarRect();
+        _tools = [];
+        for (int i = 0; i < items.Length; i++)
+        {
+            _tools.Add(new(items[i].Item1, items[i].Item2, new(x, y, widths[i], h)));
+            x += widths[i] + gap;
+        }
+        if (!old.IsEmpty) Invalidate(old);
+        Invalidate(ToolBarRect());
+    }
+
+    void ShowHint(string text) => SetStatus(text);
+
+    void SetStatus(string text)
+    {
+        if (IsDisposed) return;
+        Invalidate(_statusRect);
+        _status = text;
+        if (text.Length == 0) return;
+        using var font = UiFont();
+        var size = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding);
+        int w = size.Width + S(28), h = S(34);
+        var bar = ToolBarRect();
+        Rectangle mon;
+        int x, y;
+        if (bar.IsEmpty)
+        {
+            var c = Cursor.Position;
+            mon = MonitorRect(new Point(c.X - _area.X, c.Y - _area.Y));
+            (x, y) = (mon.X + (mon.Width - w) / 2, mon.Y + S(28));
+        }
+        else
+        {
+            mon = MonitorRect(new Point(bar.X + bar.Width / 2, bar.Y + bar.Height / 2));
+            x = bar.X + (bar.Width - w) / 2;
+            y = bar.Bottom + S(6);
+            if (y + h > mon.Bottom) y = bar.Y - h - S(6);
+        }
+        _statusRect = new(Math.Clamp(x, mon.X, Math.Max(mon.X, mon.Right - w)), y, w, h);
+        Invalidate(_statusRect);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.DrawImage(_dim, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
+        if (!_sel.IsEmpty)
+        {
+            var vis = Rectangle.Intersect(e.ClipRectangle, _sel);
+            if (!vis.IsEmpty)
+            {
+                if (_translated is not null && !_showOriginal)
+                    g.DrawImage(_translated, vis, new Rectangle(vis.X - _sel.X, vis.Y - _sel.Y, vis.Width, vis.Height), GraphicsUnit.Pixel);
+                else g.DrawImage(_shot, vis, vis, GraphicsUnit.Pixel);
+            }
+        }
+        g.CompositingMode = CompositingMode.SourceOver;
+        if (!_sel.IsEmpty)
+        {
+            using var pen = new Pen(Accent, 2);
+            g.DrawRectangle(pen, _sel.X - 1, _sel.Y - 1, _sel.Width + 2, _sel.Height + 2);
+        }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var font = UiFont();
+        const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        if (_tools.Count > 0)
+        {
+            FillRound(g, ToolBarRect(), S(10), Panel);
+            foreach (var t in _tools)
+            {
+                if (t.Id == _hover) FillRound(g, t.Rect, S(7), PanelHover);
+                TextRenderer.DrawText(g, t.Text, font, t.Rect, t.Id is "search" or "translate" ? Accent : Color.White, flags);
+            }
+        }
+        if (_status.Length > 0)
+        {
+            FillRound(g, _statusRect, S(10), Panel);
+            TextRenderer.DrawText(g, _status, font, _statusRect, Color.White, flags);
+        }
+    }
+
+    static void FillRound(Graphics g, Rectangle r, int radius, Color c)
+    {
+        using var path = new GraphicsPath();
+        int d = radius * 2;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d - 1, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d - 1, r.Bottom - d - 1, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d - 1, d, d, 90, 90);
+        path.CloseFigure();
+        using var b = new SolidBrush(c);
+        g.FillPath(b, path);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _closing.Cancel();
+            _shot.Dispose();
+            _dim.Dispose();
+            _translated?.Dispose();
+            _langMenu.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
