@@ -18,6 +18,8 @@ sealed class App(Instance instance, string? firstOrder) : Application
     Hotkeys _hotkeys = null!;
     List<OverlayWindow> _overlays = [];
     bool _capturing;
+    UpdateWatch _updates = null!;
+    UpdateWindow? _updateWindow;
 
     public override void Initialize()
     {
@@ -31,6 +33,7 @@ sealed class App(Instance instance, string? firstOrder) : Application
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         _hotkeys = new Hotkeys(() => Dispatcher.UIThread.Post(Capture), () => Dispatcher.UIThread.Post(UpdateTray));
         using (var icon = typeof(App).Assembly.GetManifestResourceStream("icon.png")!) _tray.Icon = new WindowIcon(new Bitmap(icon));
+        _updates = new UpdateWatch(Install.Kind, _settings);
         _tray.Clicked += (_, _) => Capture();
         TrayIcon.SetIcons(this, [_tray]);
         UpdateTray();
@@ -45,6 +48,12 @@ sealed class App(Instance instance, string? firstOrder) : Application
         Dispatcher.UIThread.UnhandledException += (_, e) => { e.Handled = true; Console.Error.WriteLine(e.Exception); _ = Desktop.NotifyAsync("Error: " + e.Exception.Message); };
         base.OnFrameworkInitializationCompleted();
         _ = StartAsync();
+        _updates.Found += r =>
+        {
+            UpdateTray();
+            _ = Desktop.NotifyAsync($"Ya está la versión {r.Name}. Para instalarla, haz clic aquí o elige «Actualizar» en las opciones.", ("Actualizar", () => Dispatcher.UIThread.Post(ShowUpdate)));
+        };
+        _ = _updates.RunAsync();
     }
 
     async Task StartAsync()
@@ -106,6 +115,9 @@ sealed class App(Instance instance, string? firstOrder) : Application
             menu.Add(new("Tecla de captura", null, false, Hotkeys.Choices.Select(f => new Entry($"F{f}", () => ChooseKey(f), _hotkeys.Active == $"F{f}")).ToList()));
         menu.Add(new("Iniciar con la sesión", ToggleRunAtLogin, Desktop.RunAtLogin));
         menu.Add(Entry.Separator);
+        menu.Add(new(_updates.Pending is { } r ? $"Actualizar a la versión {r.Name}…" : "Buscar actualizaciones", ShowUpdate));
+        menu.Add(new("Buscarlas cada día", ToggleCheckUpdates, _settings.CheckUpdates));
+        menu.Add(Entry.Separator);
         menu.Add(new("Salir de CentauriLens", Quit));
         return menu;
     }
@@ -117,6 +129,24 @@ sealed class App(Instance instance, string? firstOrder) : Application
         UpdateTray();
         Tell(Desktop.RunAtLogin != wanted ? "No se pudo cambiar el inicio con la sesión."
             : wanted ? "CentauriLens se abrirá al iniciar la sesión." : "CentauriLens ya no se abrirá al iniciar la sesión.");
+    }
+
+    void ToggleCheckUpdates()
+    {
+        _settings.CheckUpdates = !_settings.CheckUpdates;
+        _settings.Save();
+        UpdateTray();
+        Tell(_settings.CheckUpdates ? "Se buscarán versiones nuevas cada día." : "Ya no se buscarán versiones nuevas cada día.");
+    }
+
+    void ShowUpdate()
+    {
+        CloseOverlays(); // taparía la ventana
+        if (_updateWindow is not null) { _updateWindow.Activate(); return; }
+        _updateWindow = new UpdateWindow(_updates, Quit);
+        _updateWindow.Closed += (_, _) => { _updateWindow = null; UpdateTray(); };
+        _updateWindow.Show();
+        _updateWindow.Activate();
     }
 
     /// <summary>Confirma un cambio en la ventana de recorte, que taparía una notificación, o con una notificación si está cerrada.</summary>
