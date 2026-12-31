@@ -279,7 +279,9 @@ sealed class OverlayForm : Form
         if (_info is null) return;
         _frame?.Dispose();
         _frame = PanelFrame.Paint(_infoBox.W, _infoBox.H, _info.CanGoBack, _infoHover, _info.Error, _scale);
-        Invalidate(FrameRect());
+        var area = FrameRect();
+        if (_info.Ready) area.Height = _info.Top - area.Top; // con la página delante solo cambia la cabecera
+        Invalidate(area);
     }
 
     void CloseInfo()
