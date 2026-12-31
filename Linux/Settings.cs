@@ -2,10 +2,13 @@ using System.Text.Json;
 
 namespace CentauriLens;
 
-sealed class Settings
+sealed class Settings : Core.IUpdateSettings
 {
     public string TargetLang { get; set; } = "es";
     public string? Hotkey { get; set; }
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string? UpdateNotified { get; set; }
 
     public static string Folder => Path.Combine(Desktop.ConfigHome, "CentauriLens");
     static string FilePath => Path.Combine(Folder, "config.json");

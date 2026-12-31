@@ -3,10 +3,13 @@ using Microsoft.Win32;
 
 namespace CentauriLens;
 
-sealed class Settings
+sealed class Settings : Core.IUpdateSettings
 {
     public string TargetLang { get; set; } = "es";
     public string? Hotkey { get; set; }
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string? UpdateNotified { get; set; }
 
     static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CentauriLens", "config.json");

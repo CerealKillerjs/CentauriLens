@@ -11,8 +11,12 @@ sealed class TrayApp : ApplicationContext
     readonly OcrEngine _ocr = new();
     readonly NotifyIcon _tray;
     readonly HotkeyWindow _hotkeys;
-    readonly ToolStripMenuItem _capture = new("Capturar"), _keys = new("Tecla de captura"), _langs = new("Traducir a…"), _login = new("Iniciar con Windows");
+    readonly ToolStripMenuItem _capture = new("Capturar"), _keys = new("Tecla de captura"), _langs = new("Traducir a…"), _login = new("Iniciar con Windows"),
+        _update = new("Buscar actualizaciones"), _autoUpdate = new("Buscarlas cada día");
     readonly RegisteredWaitHandle _wait;
+    readonly UpdateWatch _updates;
+    Action? _balloonClick;
+    UpdateForm? _updateForm;
     Keys _active = Keys.None;
     OverlayForm? _overlay;
 
@@ -37,14 +41,19 @@ sealed class TrayApp : ApplicationContext
             _settings.Save();
             Notify($"Se traducirá a {Settings.LangName(code).ToLower()}.");
         }).Show();
+        _updates = new UpdateWatch(Install.Kind, _settings);
+        _update.Click += (_, _) => ShowUpdate();
+        _autoUpdate.Click += (_, _) => { _settings.CheckUpdates = !_settings.CheckUpdates; _settings.Save(); };
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([_capture, new ToolStripSeparator(), _keys, _langs, _login, new ToolStripSeparator(),
+        menu.Items.AddRange([_capture, new ToolStripSeparator(), _keys, _langs, _login, new ToolStripSeparator(), _update, _autoUpdate, new ToolStripSeparator(),
             new ToolStripMenuItem("Salir", null, (_, _) => ExitThread())]);
         menu.Opening += (_, _) =>
         {
             foreach (ToolStripMenuItem i in _keys.DropDownItems) i.Checked = (Keys)i.Tag! == _active;
             _langs.Text = $"Traducir a: {Settings.LangName(_settings.TargetLang)}…";
             _login.Checked = Settings.RunAtLogin;
+            _update.Text = _updates.Pending is { } r ? $"Actualizar a la versión {r.Name}…" : "Buscar actualizaciones";
+            _autoUpdate.Checked = _settings.CheckUpdates;
         };
         _tray = new NotifyIcon { Icon = icon, ContextMenuStrip = menu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Capture(); };
@@ -60,6 +69,19 @@ sealed class TrayApp : ApplicationContext
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => ui.Post(_ => Capture(), null), null, -1, false);
         if (captureNow) ui.Post(_ => Capture(), null);
+
+        _tray.BalloonTipClicked += (_, _) => _balloonClick?.Invoke();
+        _updates.Found += r => Notify($"Ya está la versión {r.Name}. Haz clic aquí para actualizar.", ShowUpdate);
+        ui.Post(_ => { _ = _updates.RunAsync(); _ = Install.CleanAsync(); }, null);
+    }
+
+    void ShowUpdate()
+    {
+        if (_updateForm is not null) { _updateForm.Activate(); return; }
+        _updateForm = new UpdateForm(_updates, ExitThread);
+        _updateForm.FormClosed += (_, _) => _updateForm = null;
+        _updateForm.Show();
+        _updateForm.Activate();
     }
 
     void ChooseKey(Keys k)
@@ -84,7 +106,11 @@ sealed class TrayApp : ApplicationContext
         _tray.Text = _active == Keys.None ? "CentauriLens" : $"CentauriLens ({_active})";
     }
 
-    void Notify(string text) => _tray.ShowBalloonTip(5000, "CentauriLens", text, ToolTipIcon.Info);
+    void Notify(string text, Action? click = null)
+    {
+        _balloonClick = click;
+        _tray.ShowBalloonTip(5000, "CentauriLens", text, ToolTipIcon.Info);
+    }
 
     void Capture()
     {

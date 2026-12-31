@@ -17,6 +17,10 @@ Clic derecho en el icono: cambiar tecla, idioma de destino (con buscador) e inic
 El panel de información usa WebView2, que ya viene en Windows 11 y casi todos los Windows 10. Si falta,
 se abre el navegador. La primera vez, Google puede mostrar en el panel su aviso de cookies.
 
+Actualizaciones
+  Cada día mira en GitHub si hay una versión nueva y te avisa. Solo se instala si lo aceptas.
+  Clic derecho en el icono: buscar actualizaciones ahora o dejar de buscarlas cada día.
+
 Privacidad
   El texto se reconoce en tu PC. Al traducir se envía solo el texto a Google Translate.
   Al pedir información se envía el recorte a Google Lens. No se guarda ninguna imagen en disco.

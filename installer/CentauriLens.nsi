@@ -5,6 +5,7 @@ Target amd64-unicode
 !include MUI2.nsh
 !include LogicLib.nsh
 !include Sections.nsh
+!include FileFunc.nsh
 
 !define APP "CentauriLens"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
@@ -127,6 +128,24 @@ Function .onInit
       !insertmacro UnselectSection ${SecStartup}
     ${EndIf}
   ${EndIf}
+FunctionEnd
+
+; El actualizador del programa llama al instalador con /S /RELAUNCH: sin ventanas y volviendo a abrirlo al final.
+!macro Relaunch
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\${APP}.exe"'
+  ${EndIf}
+!macroend
+
+Function .onInstSuccess
+  !insertmacro Relaunch
+FunctionEnd
+
+Function .onInstFailed
+  !insertmacro Relaunch
 FunctionEnd
 
 Section "Uninstall"
