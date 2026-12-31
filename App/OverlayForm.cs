@@ -34,6 +34,9 @@ sealed class OverlayForm : Form
     Bitmap? _translated;
     bool _showOriginal, _busy;
     InfoPanel? _info;
+    Box _infoBox;            // el panel entero, con su marco; la página va dentro
+    PanelImage? _frame;
+    string? _infoHover;
     LanguagePicker? _picker;
     bool? _barAbove; // lado de la barra, fijo mientras no cambie la selección
 
@@ -97,6 +100,11 @@ sealed class OverlayForm : Form
         if (e.Button != MouseButtons.Left) return;
         if (_tools.FirstOrDefault(t => t.Rect.Contains(e.Location)) is { } tool) { Run(tool.Id); return; }
         if (ToolBarRect().Contains(e.Location)) return;
+        if (_info is not null && ToRect(_infoBox).Contains(e.Location))
+        {
+            if (_frame!.At(e.X - _infoBox.X, e.Y - _infoBox.Y) is { } button) Run(button);
+            return;
+        }
         Reset();
         _anchor = e.Location;
         _dragging = true;
@@ -119,9 +127,12 @@ sealed class OverlayForm : Form
             return;
         }
         string? hover = _tools.FirstOrDefault(t => t.Rect.Contains(e.Location))?.Id;
+        bool inPanel = hover is null && _info is not null && ToRect(_infoBox).Contains(e.Location);
+        string? button = inPanel ? _frame!.At(e.X - _infoBox.X, e.Y - _infoBox.Y) : null;
+        Cursor = hover is not null || button is not null ? Cursors.Hand : inPanel ? Cursors.Default : Cursors.Cross;
+        if (button != _infoHover) { _infoHover = button; DrawFrame(); }
         if (hover == _hover) return;
         _hover = hover;
-        Cursor = hover is null ? Cursors.Cross : Cursors.Hand;
         Invalidate(ToolBarRect());
     }
 
@@ -175,6 +186,9 @@ sealed class OverlayForm : Form
                 using (var b = Crop()) SetClipboard(() => Clipboard.SetImage(b), "Imagen copiada.");
                 break;
             case "close": Close(); break;
+            case "info-close": CloseInfo(); break;
+            case "info-back": _info?.GoBack(); break;
+            case "info-browser": OpenBrowser(_info?.Address); break;
         }
     }
 
@@ -232,12 +246,20 @@ sealed class OverlayForm : Form
         if (!InfoPanel.Available) { OpenBrowser(null); return; }
         SetStatus("");
         var area = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
-        var place = PanelPlace.Beside(ToBox(_sel), ToBox(area), _scale);
-        var panel = _info = new InfoPanel(_scale) { Bounds = ToRect(place) };
-        panel.CloseRequested += CloseInfo;
+        _infoBox = PanelPlace.Beside(ToBox(_sel), ToBox(area), _scale);
+        _infoBox = ToBox(ToRect(_infoBox));
+        var page = ToRect(PanelFrame.Page(_infoBox, _scale));
+        // Con su tamaño real pero fuera de la vista hasta que haya algo que enseñar.
+        var panel = _info = new InfoPanel { Bounds = page with { X = ClientSize.Width + 10 } };
         panel.ExitRequested += Close;
-        panel.BrowserRequested += OpenBrowser;
+        panel.Changed += () =>
+        {
+            if (panel != _info) return;
+            panel.Left = panel.Ready ? page.X : ClientSize.Width + 10;
+            DrawFrame();
+        };
         Controls.Add(panel);
+        DrawFrame();
         LayoutTools();
         try { await panel.LoadAsync(LensUrl()); }
         catch (Exception)
@@ -248,10 +270,26 @@ sealed class OverlayForm : Form
         }
     }
 
+    /// <summary>Lo que ocupa el panel con su sombra.</summary>
+    Rectangle FrameRect() => _frame is null ? Rectangle.Empty
+        : new((int)_infoBox.X - _frame.Pad, (int)_infoBox.Y - _frame.Pad, _frame.Bitmap.Width, _frame.Bitmap.Height);
+
+    void DrawFrame()
+    {
+        if (_info is null) return;
+        _frame?.Dispose();
+        _frame = PanelFrame.Paint(_infoBox.W, _infoBox.H, _info.CanGoBack, _infoHover, _info.Error, _scale);
+        Invalidate(FrameRect());
+    }
+
     void CloseInfo()
     {
         if (_info is not { } panel) return;
         _info = null;
+        var area = FrameRect();
+        _frame?.Dispose();
+        (_frame, _infoHover) = (null, null);
+        Invalidate(area);
         Controls.Remove(panel);
         // Fuera del evento del propio panel, que puede ser quien lo ha pedido.
         BeginInvoke(panel.Dispose);
@@ -424,7 +462,7 @@ sealed class OverlayForm : Form
         var widths = items.Select(i => TextRenderer.MeasureText(i.Item2, font, Size.Empty, TextFormatFlags.NoPadding).Width + pad * 2).ToArray();
         int total = widths.Sum() + gap * (items.Length - 1);
         var mon = MonitorRect(new Point(_sel.X + _sel.Width / 2, _sel.Y + _sel.Height / 2));
-        if (_info is not null) mon = ToRect(PanelPlace.Rest(ToBox(mon), ToBox(_info.Bounds)));
+        if (_info is not null) mon = ToRect(PanelPlace.Rest(ToBox(mon), _infoBox));
         int x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, mon.X + margin, Math.Max(mon.X + margin, mon.Right - total - margin));
         int below = _sel.Bottom + margin, above = _sel.Y - h - margin;
         bool fitsBelow = below + h + margin <= mon.Bottom, fitsAbove = above >= mon.Y + margin;
@@ -548,6 +586,12 @@ sealed class OverlayForm : Form
                 TextRenderer.DrawText(g, t.Text, font, t.Rect, t.Id is "search" or "translate" ? Accent : Color.White, flags);
             }
         }
+        if (_frame is not null && e.ClipRectangle.IntersectsWith(FrameRect()))
+        {
+            var b = _frame.Bitmap;
+            using var image = new Bitmap(b.Width, b.Height, b.RowBytes, PixelFormat.Format32bppPArgb, b.GetPixels());
+            g.DrawImage(image, FrameRect(), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel);
+        }
         if (_status.Length > 0)
         {
             FillRound(g, _statusRect, S(10), Panel);
@@ -576,6 +620,7 @@ sealed class OverlayForm : Form
             _shot.Dispose();
             _dim.Dispose();
             _translated?.Dispose();
+            _frame?.Dispose();
         }
         base.Dispose(disposing);
     }

@@ -5,19 +5,21 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace CentauriLens;
 
-/// <summary>Panel que muestra los resultados de Google Lens dentro del recorte, con el motor web que trae Windows.</summary>
+/// <summary>La página del panel de información: los resultados de Google Lens en el motor web que trae Windows. El marco lo pinta la ventana de recorte.</summary>
 sealed class InfoPanel : Panel
 {
-    static readonly Color Back = Color.FromArgb(32, 33, 36), Hover = Color.FromArgb(60, 64, 67), Accent = Color.FromArgb(138, 180, 248);
+    static readonly Color Back = Color.FromArgb(unchecked((int)PanelFrame.Back));
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Back };
 
-    readonly WebView2 _web = new() { Visible = false };
-    readonly Font _font;
-    readonly Button _back;
-    readonly Label _wait;
+    /// <summary>Ha cambiado Ready, CanGoBack o Error.</summary>
+    public event Action? Changed;
+    public event Action? ExitRequested;
 
-    public event Action? CloseRequested, ExitRequested;
-    /// <summary>Pide el navegador: con una dirección, o con null para repetir allí la búsqueda.</summary>
-    public event Action<string?>? BrowserRequested;
+    public bool Ready { get; private set; }
+    public string? Error { get; private set; }
+    public bool CanGoBack => _web.CoreWebView2?.CanGoBack == true;
+    /// <summary>La web abierta, o null en los resultados de Google, que hay que volver a pedir desde el navegador.</summary>
+    public string? Address => _web.Source is { } u && LensLauncher.IsWeb(u) && !LensLauncher.IsGoogle(u) ? u.AbsoluteUri : null;
 
     public static bool Available
     {
@@ -28,42 +30,16 @@ sealed class InfoPanel : Panel
         }
     }
 
-    public InfoPanel(float scale)
+    public InfoPanel()
     {
-        int S(float v) => (int)MathF.Round(v * scale);
         BackColor = Back;
         Cursor = Cursors.Default;
-        _font = new Font("Segoe UI", 14 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Button Make(string text, string name, int width, DockStyle dock, Action click)
-        {
-            var b = new Button
-            {
-                Text = text, AccessibleName = name, Width = width, Dock = dock, FlatStyle = FlatStyle.Flat, BackColor = Back,
-                ForeColor = Color.White, Font = _font, TabStop = false, UseVisualStyleBackColor = false, Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = b.FlatAppearance.MouseDownBackColor = Hover;
-            b.Click += (_, _) => click();
-            return b;
-        }
-        var head = new Panel { Dock = DockStyle.Top, Height = S(PanelPlace.Header), BackColor = Back };
-        _back = Make("←", "Atrás", S(44), DockStyle.Left, () => { _web.CoreWebView2?.GoBack(); _web.Focus(); });
-        _back.Visible = false;
-        var open = Make("Abrir en el navegador", "Abrir en el navegador", S(170), DockStyle.Right, () =>
-            BrowserRequested?.Invoke(_web.Source is { } u && LensLauncher.IsWeb(u) && !LensLauncher.IsGoogle(u) ? u.AbsoluteUri : null));
-        open.ForeColor = Accent;
-        var title = new Label
-        {
-            Text = "Google Lens", Font = _font, ForeColor = Color.White, Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(S(10), 0, 0, 0)
-        };
-        head.Controls.AddRange([title, _back, open, Make("✕", "Cerrar información", S(44), DockStyle.Right, () => CloseRequested?.Invoke())]);
-        _wait = new Label { Text = "Buscando información…", Font = _font, ForeColor = Color.White, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
-        _web.Dock = DockStyle.Fill;
         // El teclado lo tiene la página: Esc llega por aquí y no por la ventana de recorte.
         _web.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { e.Handled = true; ExitRequested?.Invoke(); } };
-        Controls.AddRange([_web, _wait, head]);
+        Controls.Add(_web);
     }
+
+    public void GoBack() { _web.CoreWebView2?.GoBack(); _web.Focus(); }
 
     public async Task LoadAsync(string url)
     {
@@ -71,14 +47,23 @@ sealed class InfoPanel : Panel
         string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CentauriLens", "WebView");
         var env = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions { Language = "es" });
         if (IsDisposed) return;
-        _web.Visible = true; // necesita su ventana creada; el aviso queda delante hasta que haya algo que ver
-        _wait.BringToFront();
         await _web.EnsureCoreWebView2Async(env);
         var core = _web.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
+        core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+        await core.AddScriptToExecuteOnDocumentCreatedAsync($$"""
+            if (top === window && /(^|\.)google\.[a-z.]{2,6}$/.test(location.hostname) && location.pathname === '/search') {
+              const s = document.createElement('style');
+              s.textContent = {{JsonSerializer.Serialize(PanelFrame.PageStyle)}};
+              const add = () => (document.head || document.documentElement)?.append(s);
+              add();
+              // Google rehace la cabecera del documento al cargar; al final el estilo tiene que seguir puesto.
+              addEventListener('DOMContentLoaded', add);
+            }
+            """);
         // El panel es estrecho como un móvil: así las páginas se adaptan a su ancho en lugar de salirse.
         string major = env.BrowserVersionString.Split('.')[0];
         await core.CallDevToolsProtocolMethodAsync("Emulation.setUserAgentOverride", JsonSerializer.Serialize(new
@@ -96,21 +81,25 @@ sealed class InfoPanel : Panel
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && LensLauncher.IsWeb(u)) core.Navigate(e.Uri);
         };
         core.NavigationStarting += (_, e) =>
-            e.Cancel = Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && !LensLauncher.IsWeb(u) && u.Scheme is not ("about" or "data" or "blob");
-        core.HistoryChanged += (_, _) => _back.Visible = core.CanGoBack;
+        {
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) return;
+            e.Cancel = !LensLauncher.IsWeb(u) && u.Scheme is not ("about" or "data" or "blob");
+            // Oscuro entre páginas de Google, para que no destelle; las demás webs cuentan con un fondo blanco.
+            if (!e.Cancel) _web.DefaultBackgroundColor = LensLauncher.IsGoogle(u) ? Back : Color.White;
+        };
+        core.HistoryChanged += (_, _) => Changed?.Invoke();
+        core.DOMContentLoaded += (_, _) =>
+        {
+            if (_web.Source.IsLoopback) return; // la página que envía el recorte; ahora viene la de Google
+            (Ready, Error) = (true, null);
+            Changed?.Invoke();
+        };
         core.NavigationCompleted += (_, e) =>
         {
-            if (_web.Source.IsLoopback && e.IsSuccess) return; // la página que envía el recorte; ahora viene la de Google
-            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
-            _wait.Visible = !e.IsSuccess && e.HttpStatusCode == 0;
-            _wait.Text = "No se pudo conectar con Google Lens. Revisa tu conexión.";
+            if (e.IsSuccess || e.HttpStatusCode != 0 || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            (Ready, Error) = (false, "No se pudo conectar. Revisa tu conexión.");
+            Changed?.Invoke();
         };
         core.Navigate(url);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        if (disposing) _font.Dispose();
     }
 }

@@ -41,6 +41,10 @@ sealed class OverlayWindow : Window
 
     readonly Avalonia.Controls.Panel _root;
     InfoPanel? _info;
+    Box _infoBox;        // el panel entero, con su marco; la página va dentro
+    PanelImage? _frame;
+    Bitmap? _frameImage;
+    string? _infoHover;
     LanguagePicker? _picker;
     static bool _toldMissing;
     Bitmap? _image;      // la parte de la captura que corresponde a este monitor
@@ -172,6 +176,11 @@ sealed class OverlayWindow : Window
         if (kind != PointerUpdateKind.LeftButtonPressed) return;
         if (_tools.FirstOrDefault(t => t.Rect.Contains(p)) is { } tool) { Run(tool.Id); return; }
         if (ToolBarRect().Contains(p)) return;
+        if (_info is not null && ToRect(_infoBox).Contains(p))
+        {
+            if (PanelButton(p) is { } button) Run(button);
+            return;
+        }
         foreach (var o in Others()) o.Reset();
         Reset();
         _anchor = p;
@@ -189,9 +198,12 @@ sealed class OverlayWindow : Window
             return;
         }
         string? hover = _tools.FirstOrDefault(t => t.Rect.Contains(p))?.Id;
+        bool inPanel = hover is null && _info is not null && ToRect(_infoBox).Contains(p);
+        string? button = inPanel ? PanelButton(p) : null;
+        Cursor = hover is not null || button is not null ? Hand : inPanel ? Cursor.Default : Cross;
+        if (button != _infoHover) { _infoHover = button; DrawFrame(); }
         if (hover == _hover) return;
         _hover = hover;
-        Cursor = hover is null ? Cross : Hand;
         _surface.InvalidateVisual();
     }
 
@@ -251,6 +263,9 @@ sealed class OverlayWindow : Window
             case "copy": _ = CopyTextAsync(); break;
             case "image": _ = CopyImageAsync(); break;
             case "close": CloseAll(); break;
+            case "info-close": CloseInfo(); break;
+            case "info-back": _info?.GoBack(); break;
+            case "info-browser": OpenBrowser(_info?.Address); break;
         }
     }
 
@@ -345,27 +360,59 @@ sealed class OverlayWindow : Window
         SetStatus("");
         try
         {
-            var place = ToRect(PanelPlace.Beside(ToBox(_sel), ToBox(_area), 1));
+            _infoBox = ToBox(ToRect(PanelPlace.Beside(ToBox(_sel), ToBox(_area), 1)));
+            var page = ToRect(PanelFrame.Page(_infoBox, 1));
+            // Con su tamaño real pero fuera de la vista hasta que haya algo que enseñar.
+            var away = new Thickness(_surface.Bounds.Width + 10, page.Y, 0, 0);
             var panel = new InfoPanel(LensUrl())
             {
-                Width = place.Width, Height = place.Height, Margin = new Thickness(place.X, place.Y, 0, 0),
+                Width = page.Width, Height = page.Height, Margin = away,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
             };
-            panel.CloseRequested += CloseInfo;
             panel.ExitRequested += () => CloseAll();
-            panel.BrowserRequested += OpenBrowser;
+            panel.Changed += () =>
+            {
+                if (panel != _info) return;
+                panel.Margin = panel.Ready ? new Thickness(page.X, page.Y, 0, 0) : away;
+                DrawFrame();
+            };
             _info = panel;
             _root.Children.Add(panel);
+            DrawFrame();
         }
         catch (Exception e) { CloseInfo(); SetStatus("No se pudo mostrar la información: " + e.Message); }
         LayoutTools();
+    }
+
+    void DrawFrame()
+    {
+        if (_info is null) return;
+        // Con los píxeles del monitor, para que la letra y los iconos salgan nítidos con cualquier escala.
+        float k = (float)(_part.Width / _surface.Bounds.Width);
+        _frame?.Dispose();
+        _frameImage?.Dispose();
+        _frame = PanelFrame.Paint(_infoBox.W * k, _infoBox.H * k, _info.CanGoBack, _infoHover, _info.Error, k);
+        var b = _frame.Bitmap;
+        _frameImage = new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, b.GetPixels(), new PixelSize(b.Width, b.Height), new Vector(96, 96), b.RowBytes);
+        _surface.InvalidateVisual();
+    }
+
+    string? PanelButton(Point p)
+    {
+        float k = (float)(_part.Width / _surface.Bounds.Width);
+        return _frame?.At((float)(p.X - _infoBox.X) * k, (float)(p.Y - _infoBox.Y) * k);
     }
 
     void CloseInfo()
     {
         if (_info is not { } panel) return;
         _info = null;
+        _infoHover = null;
         _root.Children.Remove(panel);
+        _frame?.Dispose();
+        _frameImage?.Dispose();
+        (_frame, _frameImage) = (null, null);
+        _surface.InvalidateVisual();
         if (!_sel.IsEmpty()) LayoutTools();
         if (!Desktop.Wayland && TryGetPlatformHandle() is { } h) X11.Focus(h.Handle); // el teclado estaba en la página
     }
@@ -513,7 +560,7 @@ sealed class OverlayWindow : Window
         const double h = 34, gap = 2, pad = 12, margin = 12;
         var labels = items.Select(i => Label(i.Text, i.Id is "search" or "translate" ? Accent : Brushes.White)).ToArray();
         double total = labels.Sum(l => l.Width + pad * 2) + gap * (items.Length - 1);
-        var free = _info is null ? _area : ToRect(PanelPlace.Rest(ToBox(_area), new((float)_info.Margin.Left, (float)_info.Margin.Top, (float)_info.Width, (float)_info.Height)));
+        var free = _info is null ? _area : ToRect(PanelPlace.Rest(ToBox(_area), _infoBox));
         double x = Math.Clamp(_sel.X + (_sel.Width - total) / 2, free.X + margin, Math.Max(free.X + margin, free.Right - total - margin));
         double y = _barY ??= BarTop(x, total);
         _tools = [];
@@ -587,6 +634,11 @@ sealed class OverlayWindow : Window
                 g.DrawText(t.Text, t.Rect.Center - new Point(t.Text.Width / 2, t.Text.Height / 2));
             }
         }
+        if (_frame is not null && _frameImage is not null)
+        {
+            double k = _part.Width / size.Width;
+            g.DrawImage(_frameImage, new Rect(_infoBox.X - _frame.Pad / k, _infoBox.Y - _frame.Pad / k, _frameImage.Size.Width / k, _frameImage.Size.Height / k));
+        }
         if (_dragging && !_sel.IsEmpty())
         {
             // El tamaño, sobre la esquina de la selección o, si no cabe, dentro.
@@ -615,6 +667,9 @@ sealed class OverlayWindow : Window
         _image = null;
         _translated?.Dispose();
         _translated = null;
+        _frame?.Dispose();
+        _frameImage?.Dispose();
+        (_frame, _frameImage) = (null, null);
     }
 }
 

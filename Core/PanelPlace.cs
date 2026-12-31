@@ -3,7 +3,7 @@ namespace CentauriLens.Core;
 /// <summary>Dónde va el panel de información: junto a la selección, sin taparla si hay sitio.</summary>
 public static class PanelPlace
 {
-    public const float Width = 440, MaxHeight = 900, Margin = 12, Header = 40, Bar = 720;
+    public const float Width = 440, MaxHeight = 900, Margin = 12, Bar = 720;
 
     public static Box Beside(Box sel, Box area, float scale)
     {
