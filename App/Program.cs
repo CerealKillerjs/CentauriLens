@@ -7,6 +7,7 @@ static class Program
     {
         if (args.Contains("--version")) { Print($"CentauriLens {Version}"); return 0; }
         if (args.Any(a => a is "--ayuda" or "--help" or "-h" or "/?")) { Print(Usage); return 0; }
+        if (args is [Install.ReplaceOption, var folder, var pid]) return Install.Replace(folder, int.Parse(pid));
         if (args.FirstOrDefault(a => a is not ("--capturar" or "--capture")) is { } unknown)
         {
             Print($"Opción desconocida: {unknown}\n\n{Usage}", error: true);

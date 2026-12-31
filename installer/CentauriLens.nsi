@@ -5,6 +5,7 @@ Target amd64-unicode
 !include MUI2.nsh
 !include LogicLib.nsh
 !include Sections.nsh
+!include FileFunc.nsh
 
 !define APP "CentauriLens"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
@@ -129,6 +130,24 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+; El actualizador del programa llama al instalador con /S /RELAUNCH: sin ventanas y volviendo a abrirlo al final.
+!macro Relaunch
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\${APP}.exe"'
+  ${EndIf}
+!macroend
+
+Function .onInstSuccess
+  !insertmacro Relaunch
+FunctionEnd
+
+Function .onInstFailed
+  !insertmacro Relaunch
+FunctionEnd
+
 Section "Uninstall"
   !insertmacro CloseApp
   ; Se borra archivo por archivo para no tocar nada que el usuario haya guardado en la carpeta.
@@ -139,6 +158,9 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   Delete "$APPDATA\${APP}\config.json"
   RMDir "$APPDATA\${APP}"
+  ; Cookies y caché del panel de información.
+  RMDir /r "$LOCALAPPDATA\${APP}\WebView"
+  RMDir "$LOCALAPPDATA\${APP}"
   DeleteRegValue HKCU "${RUN}" "${APP}"
   DeleteRegKey HKCU "${UNINST}"
 SectionEnd

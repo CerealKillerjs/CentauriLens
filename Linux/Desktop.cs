@@ -12,6 +12,7 @@ static class Desktop
     static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
     static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static string ConfigHome => Env("XDG_CONFIG_HOME") ?? Path.Combine(Home, ".config");
+    public static string CacheHome => Env("XDG_CACHE_HOME") ?? Path.Combine(Home, ".cache");
     static string DataHome => Env("XDG_DATA_HOME") ?? Path.Combine(Home, ".local/share");
 
     public static bool Wayland { get; } = Env("WAYLAND_DISPLAY") is not null || Env("XDG_SESSION_TYPE") == "wayland";
@@ -112,12 +113,19 @@ static class Desktop
 
     // ---------- D-Bus ----------
 
-    public static async Task NotifyAsync(string text)
+    static readonly SemaphoreSlim ClickGate = new(1, 1);
+    static readonly Dictionary<uint, Action> Clicks = []; // avisos con botón que siguen a la vista
+    static bool _listening;
+
+    /// <summary>Enseña un aviso. Con un botón, lo atiende también si se hace clic en el propio aviso.</summary>
+    public static async Task NotifyAsync(string text, (string Label, Action Click)? button = null)
     {
         try
         {
             var bus = await BusAsync();
-            await bus.CallMethodAsync(Message(bus));
+            if (button is not null) await ListenAsync(bus);
+            uint id = await bus.CallMethodAsync(Message(bus), (Message m, object? _) => m.GetBodyReader().ReadUInt32(), null);
+            if (button is { } b) lock (Clicks) Clicks[id] = b.Click;
         }
         catch (Exception e) when (e is DBusExceptionBase or InvalidOperationException or IOException) { Console.Error.WriteLine(text); }
 
@@ -126,11 +134,30 @@ static class Desktop
             using var w = bus.GetMessageWriter();
             w.WriteMethodCallHeader("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i");
             w.WriteString("CentauriLens"); w.WriteUInt32(0); w.WriteString(AppId); w.WriteString("CentauriLens"); w.WriteString(text);
-            w.WriteArray(Array.Empty<string>());
+            w.WriteArray(button is { } b ? ["default", b.Label, "action", b.Label] : Array.Empty<string>());
             w.WriteDictionary(new Dictionary<string, VariantValue> { ["desktop-entry"] = AppId });
             w.WriteInt32(6000);
             return w.CreateMessage();
         }
+    }
+
+    static async Task ListenAsync(DBusConnection bus)
+    {
+        await ClickGate.WaitAsync();
+        try
+        {
+            if (_listening) return;
+            await bus.WatchSignalAsync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked",
+                (Message m, object? _) => m.GetBodyReader().ReadUInt32(),
+                (Exception? e, uint id) =>
+                {
+                    Action? click = null;
+                    if (e is null) lock (Clicks) Clicks.Remove(id, out click);
+                    click?.Invoke();
+                }, null, false, ObserverFlags.None);
+            _listening = true;
+        }
+        finally { ClickGate.Release(); }
     }
 
     /// <summary>Si el escritorio tiene dónde enseñar el icono. XFCE, por ejemplo, puede no tenerlo.</summary>

@@ -13,6 +13,12 @@ public static class LensLauncher
 {
     public const string UploadUrl = "https://lens.google.com/v3/upload";
 
+    /// <summary>Las webs que se abren desde el panel son páginas normales; lo demás (intent:, market:…) son enlaces a apps del móvil.</summary>
+    public static bool IsWeb(Uri? u) => u is { IsAbsoluteUri: true, Scheme: "https" or "http" };
+
+    /// <summary>Si es una página de Google. Sus resultados dependen de la sesión del panel y no se pueden abrir en otro navegador.</summary>
+    public static bool IsGoogle(Uri u) => u.IsLoopback || System.Text.RegularExpressions.Regex.IsMatch(u.Host, @"(^|\.)google\.[a-z.]{2,6}$");
+
     public static string Start(byte[] image, string mime, int width, int height, string lang, TimeSpan? lifetime = null)
     {
         string path = "/" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();

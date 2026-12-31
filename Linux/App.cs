@@ -14,9 +14,12 @@ sealed class App(Instance instance, string? firstOrder) : Application
     readonly Settings _settings = Settings.Load();
     readonly OcrEngine _ocr = new();
     readonly TrayIcon _tray = new();
+    X11.Tray? _x11Tray;
     Hotkeys _hotkeys = null!;
     List<OverlayWindow> _overlays = [];
     bool _capturing;
+    UpdateWatch _updates = null!;
+    UpdateWindow? _updateWindow;
 
     public override void Initialize()
     {
@@ -30,6 +33,7 @@ sealed class App(Instance instance, string? firstOrder) : Application
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         _hotkeys = new Hotkeys(() => Dispatcher.UIThread.Post(Capture), () => Dispatcher.UIThread.Post(UpdateTray));
         using (var icon = typeof(App).Assembly.GetManifestResourceStream("icon.png")!) _tray.Icon = new WindowIcon(new Bitmap(icon));
+        _updates = new UpdateWatch(Install.Kind, _settings);
         _tray.Clicked += (_, _) => Capture();
         TrayIcon.SetIcons(this, [_tray]);
         UpdateTray();
@@ -39,11 +43,17 @@ sealed class App(Instance instance, string? firstOrder) : Application
             else if (order == "opciones") ShowOptions();
             else Capture();
         });
-        lifetime.Exit += (_, _) => _hotkeys.Dispose();
+        lifetime.Exit += (_, _) => { _hotkeys.Dispose(); _x11Tray?.Dispose(); };
         // Un fallo suelto no debe cerrar un programa que vive en segundo plano.
         Dispatcher.UIThread.UnhandledException += (_, e) => { e.Handled = true; Console.Error.WriteLine(e.Exception); _ = Desktop.NotifyAsync("Error: " + e.Exception.Message); };
         base.OnFrameworkInitializationCompleted();
         _ = StartAsync();
+        _updates.Found += r =>
+        {
+            UpdateTray();
+            _ = Desktop.NotifyAsync($"Ya está la versión {r.Name}. Para instalarla, haz clic aquí o elige «Actualizar» en las opciones.", ("Actualizar", () => Dispatcher.UIThread.Post(ShowUpdate)));
+        };
+        _ = _updates.RunAsync();
     }
 
     async Task StartAsync()
@@ -53,8 +63,8 @@ sealed class App(Instance instance, string? firstOrder) : Application
         _ = Task.Run(Desktop.AddToMenu);
         await _hotkeys.StartAsync(_settings.Hotkey);
         UpdateTray();
+        bool tray = await ShowTrayAsync();
         if (firstOrder is not null) return;
-        bool tray = await Desktop.HasTrayAsync();
         // Sin icono a la vista, este aviso es lo único que dice que CentauriLens está en marcha.
         string options = tray ? "" : " Para las opciones, pulsa O durante el recorte.";
         if (_hotkeys.Active is null)
@@ -62,10 +72,8 @@ sealed class App(Instance instance, string? firstOrder) : Application
                 ? "No he podido reservar ninguna tecla F. " + (tray ? "Haz clic en el icono del panel para capturar." : "Para capturar, abre CentauriLens otra vez desde el menú de aplicaciones.")
                 : _hotkeys.Registered ? "Falta elegir la tecla: en los ajustes de atajos del sistema, asigna una (por ejemplo F7) a «Recortar la pantalla»."
                 : "Este escritorio no deja reservar teclas. En sus ajustes, asigna una tecla al comando «centaurilens --capturar».");
-        else if (!tray || !_settings.Welcomed || (_settings.Hotkey is { } wanted && wanted != _hotkeys.Active))
+        else
             await Desktop.NotifyAsync($"Pulsa {_hotkeys.Active} para recortar la pantalla, buscar o traducir.{options}");
-        _settings.Welcomed = true;
-        _settings.Save();
     }
 
     // ---------- Menú ----------
@@ -73,13 +81,30 @@ sealed class App(Instance instance, string? firstOrder) : Application
     void UpdateTray()
     {
         _tray.ToolTipText = _hotkeys.Active is { } key ? $"CentauriLens ({key})" : "CentauriLens";
-        _tray.Menu = Entry.Native(
-        [
-            new(_hotkeys.Active is { } k ? $"Capturar ({k})" : "Capturar", Capture),
-            Entry.Separator,
-            new("Traducir a", null, false, Settings.LanguageMenu(_settings.TargetLang, SetLanguage)),
-            .. OptionsMenu()
-        ]);
+        _tray.Menu = Entry.Native(TrayMenu());
+    }
+
+    List<Entry> TrayMenu() =>
+    [
+        new(_hotkeys.Active is { } k ? $"Capturar ({k})" : "Capturar", Capture),
+        Entry.Separator,
+        new($"Traducir a: {Settings.LangName(_settings.TargetLang)}…", () => PopupWindow.Languages(_settings.TargetLang, code =>
+        {
+            SetLanguage(code);
+            Tell($"Se traducirá a {Settings.LangName(code).ToLowerInvariant()}.");
+        })),
+        .. OptionsMenu()
+    ];
+
+    /// <summary>Sin sitio para el icono moderno se usa la bandeja clásica de X11. Devuelve si el icono queda a la vista.</summary>
+    async Task<bool> ShowTrayAsync()
+    {
+        if (await Desktop.HasTrayAsync()) return true;
+        if (Desktop.Wayland) return false;
+        using var file = typeof(App).Assembly.GetManifestResourceStream("icon.png")!;
+        _x11Tray = X11.Tray.Start(SkiaSharp.SKBitmap.Decode(file), () => Dispatcher.UIThread.Post(Capture),
+            at => Dispatcher.UIThread.Post(() => PopupWindow.Menu(TrayMenu(), at)), async () => !await Desktop.HasTrayAsync());
+        return _x11Tray is { Present: true };
     }
 
     /// <summary>Opciones que también salen en la ventana de recorte, porque hay escritorios sin iconos en el panel.</summary>
@@ -89,6 +114,9 @@ sealed class App(Instance instance, string? firstOrder) : Application
         if (_hotkeys.CanChoose)
             menu.Add(new("Tecla de captura", null, false, Hotkeys.Choices.Select(f => new Entry($"F{f}", () => ChooseKey(f), _hotkeys.Active == $"F{f}")).ToList()));
         menu.Add(new("Iniciar con la sesión", ToggleRunAtLogin, Desktop.RunAtLogin));
+        menu.Add(Entry.Separator);
+        menu.Add(new(_updates.Pending is { } r ? $"Actualizar a la versión {r.Name}…" : "Buscar actualizaciones", ShowUpdate));
+        menu.Add(new("Buscarlas cada día", ToggleCheckUpdates, _settings.CheckUpdates));
         menu.Add(Entry.Separator);
         menu.Add(new("Salir de CentauriLens", Quit));
         return menu;
@@ -101,6 +129,24 @@ sealed class App(Instance instance, string? firstOrder) : Application
         UpdateTray();
         Tell(Desktop.RunAtLogin != wanted ? "No se pudo cambiar el inicio con la sesión."
             : wanted ? "CentauriLens se abrirá al iniciar la sesión." : "CentauriLens ya no se abrirá al iniciar la sesión.");
+    }
+
+    void ToggleCheckUpdates()
+    {
+        _settings.CheckUpdates = !_settings.CheckUpdates;
+        _settings.Save();
+        UpdateTray();
+        Tell(_settings.CheckUpdates ? "Se buscarán versiones nuevas cada día." : "Ya no se buscarán versiones nuevas cada día.");
+    }
+
+    void ShowUpdate()
+    {
+        CloseOverlays(); // taparía la ventana
+        if (_updateWindow is not null) { _updateWindow.Activate(); return; }
+        _updateWindow = new UpdateWindow(_updates, Quit);
+        _updateWindow.Closed += (_, _) => { _updateWindow = null; UpdateTray(); };
+        _updateWindow.Show();
+        _updateWindow.Activate();
     }
 
     /// <summary>Confirma un cambio en la ventana de recorte, que taparía una notificación, o con una notificación si está cerrada.</summary>
@@ -170,7 +216,7 @@ sealed class App(Instance instance, string? firstOrder) : Application
             {
                 o.CloseAll = CloseOverlays;
                 o.Others = () => _overlays.Where(x => x != o);
-                o.LanguageMenu = pick => Settings.LanguageMenu(_settings.TargetLang, code => { SetLanguage(code); pick(); });
+                o.SetLanguage = SetLanguage;
                 o.OptionsMenu = OptionsMenu;
                 o.Closed += (_, _) =>
                 {

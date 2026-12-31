@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>CentauriLens</RootNamespace>
     <AssemblyName>CentauriLens</AssemblyName>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -18,12 +18,19 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <ProjectReference Include="../Core/Core.csproj" />
     <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
     <EmbeddedResource Include="idiomas.txt" LogicalName="idiomas.txt" />
     <!-- Bibliotecas de Visual C++ que necesitan ONNX Runtime y Tesseract, por si el equipo no las tiene. -->
     <None Include="runtime/*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- El paquete de WebView2 añade también su versión para WPF, que aquí no se usa. -->
+  <Target Name="QuitarWpf" AfterTargets="ResolvePackageAssets;ResolveTargetingPackAssets" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
   <Target Name="QuitarX86" AfterTargets="Publish">
     <RemoveDir Directories="$(PublishDir)x86" />
   </Target>

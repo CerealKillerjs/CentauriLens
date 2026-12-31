@@ -46,7 +46,7 @@ Architecture: amd64
 Maintainer: CerealKillerjs <41402772+CerealKillerjs@users.noreply.github.com>
 Installed-Size: $(du -sk "$deb/opt" | cut -f1)
 Depends: libc6 (>= 2.28), libgcc-s1, libstdc++6, libssl3t64 | libssl3 | libssl1.1, ca-certificates, libfontconfig1, libx11-6, libxext6, libxrandr2, libxi6, libxcursor1, libice6, libsm6
-Recommends: xdg-desktop-portal, xdg-utils, xwayland, fonts-noto-core, fonts-noto-cjk
+Recommends: libwebkit2gtk-4.1-0, xdg-desktop-portal, xdg-utils, xwayland, fonts-noto-core, fonts-noto-cjk
 Section: utils
 Priority: optional
 Homepage: https://github.com/CerealKillerjs/CentauriLens
