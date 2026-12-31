@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>CentauriLens</RootNamespace>
     <AssemblyName>centaurilens</AssemblyName>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>

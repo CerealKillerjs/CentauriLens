@@ -9,7 +9,7 @@ Uso
   Enter, B o I        información: un panel con lo que Google Lens sabe del recorte
   T                   traducir encima de la imagen; otra vez T: ver original
   C                   copiar el texto (o la traducción)
-  Ctrl+C              copiar la imagen
+  Ctrl+C              copiar la imagen (o la imagen traducida)
   Esc                 salir      Clic derecho: elegir otra zona
 
 Si F7 está ocupada, usa la primera tecla F libre y te avisa.
