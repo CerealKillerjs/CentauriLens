@@ -4,15 +4,17 @@
 [![Downloads](https://img.shields.io/github/downloads/CerealKillerjs/CentauriLens/total)](https://github.com/CerealKillerjs/CentauriLens/releases)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
+![Linux x64](https://img.shields.io/badge/Linux-x64-FCC624?logo=linux&logoColor=black)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](#contributing)
 
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![RapidOcrNet 4.2.0](https://img.shields.io/badge/RapidOcrNet-4.2.0-004880?logo=nuget)](https://www.nuget.org/packages/RapidOcrNet/4.2.0)
 [![Tesseract 5.2.0](https://img.shields.io/badge/Tesseract-5.2.0-004880?logo=nuget)](https://www.nuget.org/packages/Tesseract/5.2.0)
 [![ONNX Runtime 1.29.0](https://img.shields.io/badge/ONNX%20Runtime-1.29.0-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
+[![WebView2 1.0.4443.33](https://img.shields.io/badge/WebView2-1.0.4443.33-004880?logo=nuget)](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33)
 [![SkiaSharp 3.119.1](https://img.shields.io/badge/SkiaSharp-3.119.1-004880?logo=nuget)](https://www.nuget.org/packages/SkiaSharp/3.119.1)
 
-**Press a key, select any part of your Windows screen, then search it with Google Lens or translate it on the spot.**
+**Press a key, select any part of your screen, then see what it is or translate it on the spot, without opening your browser.**
 
 **1. Press `F7` and select an area**
 
@@ -30,7 +32,7 @@ Some text on your screen can't be selected: a video, a game, a scanned PDF, an i
 
 It stays in the notification area until you press `F7`. The screen freezes, you drag a rectangle, and you choose:
 
-- **Search:** your browser opens Google Lens with that part of the screen.
+- **Information:** a panel opens next to the selection with what Google Lens knows about it: what it is, an explanation and similar results. Links open in the same panel, and one button moves the search to your browser.
 - **Translate:** the translation is drawn over the original text, in the same place.
 - **Copy:** the recognised text, the translation or the image goes to the clipboard.
 
@@ -42,35 +44,63 @@ It translates into the 249 languages offered by Google Translate, and works out 
 
 ## Install
 
+### Windows
+
 1. Download the file ending in `Setup.exe` from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest) and open it.
 2. Leave **Start with Windows** ticked if you want the capture key ready as soon as you sign in.
 
-It installs for your user only, so it doesn't ask for administrator rights. You can remove it from Windows Settings like any other app. To update, run the newer installer: your settings are kept.
+It installs for your user only, so it doesn't ask for administrator rights. You can remove it from Windows Settings like any other app.
 
 If you'd rather not install anything, download the file ending in `portable.zip`, unzip it anywhere and open `CentauriLens.exe`.
 
+The information panel uses Microsoft Edge WebView2, which Windows 11 and nearly every Windows 10 already include; without it, results open in your browser.
+
 The program isn't code-signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**.
 
+### Linux
+
+For 64-bit Intel/AMD computers. Get one of these from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest):
+
+- **Debian, Ubuntu, Mint and similar:** the `.deb` file. Install it with `sudo apt install ./centaurilens_*_amd64.deb`, then open CentauriLens from the applications menu.
+- **Any other distribution:** the `.AppImage` file. Allow it to run (`chmod +x CentauriLens-*.AppImage`) and open it. It adds itself to the applications menu, unless the `.deb` is already installed.
+
+How the hotkey and the capture work depends on your desktop:
+
+| Desktop | Hotkey | Screen capture |
+|---|---|---|
+| Any desktop on X11 | `F7`, or the next free function key | Direct |
+| GNOME on Wayland | `F7`, created as a GNOME custom shortcut and removed when you quit | GNOME asks for permission the first time |
+| KDE Plasma on Wayland | Plasma asks you to choose or confirm the key | Plasma may ask for permission |
+| Sway, Hyprland and others | Bind a key to `centaurilens --capturar` in your desktop's settings | Desktop portal, or `grim` if it is installed |
+
+If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. The information panel needs WebKitGTK (`libwebkit2gtk-4.1-0` on Debian and Ubuntu, installed with the `.deb`); without it, results open in your browser. On X11 desktops without modern tray icons, such as some XFCE setups, CentauriLens uses the classic system tray. If your desktop doesn't show tray icons, CentauriLens tells you when it starts; press `O` during a capture, or run `centaurilens --opciones`, to open the options. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
+
 The interface is currently in Spanish only.
+
+### Updates
+
+CentauriLens checks GitHub once a day and tells you when there is a new version. Click the notice, or choose *Buscar actualizaciones* in the icon's menu, and it downloads the new version, checks it against the SHA-256 published by GitHub, installs it and opens again. Nothing is installed until you accept, and your settings are kept. The `.deb` asks for your password, because it is installed for the whole system. The AppImage is replaced in place, so its file name stays the same.
+
+To stop the daily check, untick *Buscarlas cada día* in the same menu. Versions 1.3 and earlier don't have this feature: install a newer one by hand once.
 
 ## Use
 
 | Key | Action |
 |---|---|
 | `F7` | Freeze the screen, then drag to select an area |
-| `Enter` or `B` | Search with Google Lens |
+| `Enter`, `B` or `I` | Show or hide the information panel |
 | `T` | Translate in place; press again to see the original |
 | `C` | Copy the text, or the translation if it is showing |
 | `Ctrl+C` | Copy the image |
 | `Esc` | Close |
 
-If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*) or start it with Windows (*Iniciar con Windows*).
+If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*, with a search box) or start it with Windows (*Iniciar con Windows*).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Selected area] -->|Search| B[Your browser] --> C[Google Lens]
+    A[Selected area] -->|Information| B[Panel in the capture] --> C[Google Lens]
     A -->|Translate| D[Find the lines] --> E[Identify the script] --> F[Read the text] --> G[Group into paragraphs] --> H[Google Translate] --> I[Draw over the original]
 ```
 
@@ -98,14 +128,15 @@ Expect worse results with very small text, decorative fonts or busy backgrounds.
 
 - Text is recognised on your computer.
 - Translating sends only the recognised text to Google Translate.
-- Searching sends the selected image to Google Lens through your browser.
-- Captures are never saved to disk. Only your settings are, in `%APPDATA%\CentauriLens\config.json`.
+- Asking for information sends the selected image to Google Lens. The panel is a small web view with its own cookies, separate from your browser, so Google may show its consent notice the first time. Its data is in `%LOCALAPPDATA%\CentauriLens\WebView` (on Linux, `~/.config/CentauriLens/web` and `~/.cache/CentauriLens`).
+- The daily update check asks GitHub for the latest version. It sends nothing about you or your computer beyond what any web request does, and you can turn it off.
+- Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. The only things saved are the panel's data and your settings, which are in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
 
 Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
 
 ## Build from source
 
-You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The models are included in the repository.
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The models are included in the repository. On Windows:
 
 ```
 git clone https://github.com/CerealKillerjs/CentauriLens.git
@@ -119,6 +150,10 @@ To create the installer and the portable zip in `dist/`, you also need Python 3 
 python installer/build.py
 ```
 
+On Linux, `dotnet run --project Linux` opens the app and `Linux/empaquetar.sh` creates the `.deb` and the AppImage. The Tesseract libraries in `Linux/nativas/` are built by `compilar.sh`, in the same folder.
+
+To try the updater without publishing a release, build with `-p:UpdateApi=http://127.0.0.1:8000/latest.json` and serve a file there with the same format as GitHub's [latest release API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Release files must keep their name endings (`-Setup.exe`, `-portable.zip`, `_amd64.deb` and `-x86_64.AppImage`), because the updater finds them that way.
+
 To see what the reader gets from an image, and its Spanish translation, without opening the app:
 
 ```
@@ -128,7 +163,8 @@ dotnet run --project Tests -- image.png
 | Folder | Contents |
 |---|---|
 | `App/` | Tray icon, global hotkey and capture screen (WinForms) |
-| `Core/` | Text recognition, paragraph grouping, translation and Google Lens |
+| `Linux/` | The same for Linux (Avalonia, X11 and desktop portals), with its packaging |
+| `Core/` | Text recognition, paragraph grouping, translation, Google Lens and updates |
 | `Core/models/` | Recognition models |
 | `installer/` | Windows installer |
 | `Tests/` | Command-line tool for checking recognition |
@@ -138,14 +174,14 @@ dotnet run --project Tests -- image.png
 
 Contributions are welcome, and you don't need to write code to help.
 
-**Report a problem.** [Open an issue](https://github.com/CerealKillerjs/CentauriLens/issues/new) with your Windows version, the steps to reproduce it and what you expected. If text is misread, attach the image, the language and the correct text. Issues are public, so check that the image shows nothing private.
+**Report a problem.** [Open an issue](https://github.com/CerealKillerjs/CentauriLens/issues/new) with your Windows version or Linux distribution and desktop, the steps to reproduce it and what you expected. If text is misread, attach the image, the language and the correct text. Issues are public, so check that the image shows nothing private.
 
 **Send a change.**
 
 1. For anything large, open an issue first so we can agree on the approach.
 2. Fork the repository and create a branch from `main`.
 3. Make one focused change. Code comments are in Spanish; English is fine too.
-4. Check that the app builds and try it on Windows. If you touched recognition, run `Tests` on a few images in different scripts and include the before and after.
+4. Check that the app builds and try it on Windows or Linux, whichever you changed. If you touched recognition, run `Tests` on a few images in different scripts and include the before and after.
 5. Open a pull request that explains what changed and why.
 
 **Good places to start:**
@@ -166,9 +202,13 @@ The components below keep their own licences.
 
 | Component | Licence |
 |---|---|
-| .NET, ONNX Runtime, SkiaSharp | MIT |
+| .NET, ONNX Runtime, SkiaSharp, Avalonia, Tmds.DBus | MIT |
+| AppImage runtime | MIT |
+| libpng, zlib (Linux) | libpng, zlib |
 | RapidOcrNet, PP-OCR models from PaddleOCR / RapidOCR | Apache-2.0 |
 | Tesseract, tessdata_fast, indic-ocr/tessdata | Apache-2.0 |
 | Leptonica | BSD-2-Clause |
+| Avalonia WebView | MIT |
+| Microsoft WebView2 SDK | BSD-3-Clause |
 | NSIS (installer) | zlib/libpng |
 | Visual C++ runtime | Microsoft redistributable |
