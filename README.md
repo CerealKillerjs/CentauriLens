@@ -34,7 +34,7 @@ It stays in the notification area until you press `F7`. The screen freezes, you 
 
 - **Information:** a panel opens next to the selection with what Google Lens knows about it: what it is, an explanation and similar results. Links open in the same panel, and one button moves the search to your browser.
 - **Translate:** the translation is drawn over the original text, in the same place.
-- **Copy:** the recognised text, the translation or the image goes to the clipboard.
+- **Copy:** the recognised text, its translation, the image or the translated image goes to the clipboard.
 
 It translates into the 249 languages offered by Google Translate, and works out by itself which of their 31 scripts it is looking at. One capture can mix several:
 
@@ -91,7 +91,7 @@ To stop the daily check, untick *Buscarlas cada día* in the same menu. Versions
 | `Enter`, `B` or `I` | Show or hide the information panel |
 | `T` | Translate in place; press again to see the original |
 | `C` | Copy the text, or the translation if it is showing |
-| `Ctrl+C` | Copy the image |
+| `Ctrl+C` | Copy the image, or the translated image if the translation is showing |
 | `Esc` | Close |
 
 If another program already uses `F7`, CentauriLens takes a free function key and tells you which one. Right-click its icon near the clock to change the key (*Tecla de captura*), change the target language (*Traducir a*, with a search box) or start it with Windows (*Iniciar con Windows*).

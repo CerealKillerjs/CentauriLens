@@ -523,12 +523,16 @@ sealed class OverlayWindow : Window
         finally { if (!ct.IsCancellationRequested) _busy = false; }
     }
 
+    /// <summary>Copia lo que se ve en la selección: el recorte o, si está a la vista, su traducción.</summary>
     async Task CopyImageAsync()
     {
         using var crop = Crop();
+        bool translated = _translated is not null && !_showOriginal;
         // No se libera: el portapapeles la entrega cuando otro programa la pega.
-        var image = new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, crop.GetPixels(), new PixelSize(crop.Width, crop.Height), new Vector(96, 96), crop.RowBytes);
-        await SetClipboard(c => c.SetBitmapAsync(image), "Imagen copiada.");
+        // Por eso la traducida se pinta de nuevo: la de pantalla se descarta al cerrar.
+        var image = translated ? TranslationPainter.Render(crop, _paragraphs!)
+            : new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, crop.GetPixels(), new PixelSize(crop.Width, crop.Height), new Vector(96, 96), crop.RowBytes);
+        await SetClipboard(c => c.SetBitmapAsync(image), translated ? "Imagen traducida copiada." : "Imagen copiada.");
     }
 
     async Task SetClipboard(Func<IClipboard, Task> set, string done)
@@ -553,7 +557,7 @@ sealed class OverlayWindow : Window
             ("translate", _translated is null ? "Traducir" : _showOriginal ? "Ver traducción" : "Ver original"),
             ("lang", Settings.LangName(_settings.TargetLang) + " ▾"),
             ("copy", _translated is not null && !_showOriginal ? "Copiar traducción" : "Copiar texto"),
-            ("image", "Copiar imagen"),
+            ("image", _translated is not null && !_showOriginal ? "Copiar imagen traducida" : "Copiar imagen"),
             ("options", "Opciones ▾"),
             ("close", "✕"),
         ];

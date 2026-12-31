@@ -182,9 +182,7 @@ sealed class OverlayForm : Form
                 ShowLanguages();
                 break;
             case "copy": _ = CopyTextAsync(); break;
-            case "image":
-                using (var b = Crop()) SetClipboard(() => Clipboard.SetImage(b), "Imagen copiada.");
-                break;
+            case "image": CopyImage(); break;
             case "close": Close(); break;
             case "info-close": CloseInfo(); break;
             case "info-back": _info?.GoBack(); break;
@@ -423,6 +421,14 @@ sealed class OverlayForm : Form
         finally { if (!ct.IsCancellationRequested) _busy = false; }
     }
 
+    /// <summary>Copia lo que se ve en la selección: el recorte o, si está a la vista, su traducción.</summary>
+    void CopyImage()
+    {
+        bool translated = _translated is not null && !_showOriginal;
+        using var b = translated ? _translated!.Clone(new Rectangle(Point.Empty, _translated.Size), PixelFormat.Format24bppRgb) : Crop();
+        SetClipboard(() => Clipboard.SetImage(b), translated ? "Imagen traducida copiada." : "Imagen copiada.");
+    }
+
     void SetClipboard(Action set, string done)
     {
         try { set(); SetStatus(done); }
@@ -456,7 +462,7 @@ sealed class OverlayForm : Form
             ("translate", _translated is null ? "Traducir" : _showOriginal ? "Ver traducción" : "Ver original"),
             ("lang", Settings.LangName(_settings.TargetLang) + " ▾"),
             ("copy", _translated is not null && !_showOriginal ? "Copiar traducción" : "Copiar texto"),
-            ("image", "Copiar imagen"),
+            ("image", _translated is not null && !_showOriginal ? "Copiar imagen traducida" : "Copiar imagen"),
             ("close", "✕"),
         ];
         using var font = UiFont();
