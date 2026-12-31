@@ -49,7 +49,7 @@ It translates into the 249 languages offered by Google Translate, and works out 
 1. Download the file ending in `Setup.exe` from the [latest release](https://github.com/CerealKillerjs/CentauriLens/releases/latest) and open it.
 2. Leave **Start with Windows** ticked if you want the capture key ready as soon as you sign in.
 
-It installs for your user only, so it doesn't ask for administrator rights. You can remove it from Windows Settings like any other app. To update, run the newer installer: your settings are kept.
+It installs for your user only, so it doesn't ask for administrator rights. You can remove it from Windows Settings like any other app.
 
 If you'd rather not install anything, download the file ending in `portable.zip`, unzip it anywhere and open `CentauriLens.exe`.
 
@@ -76,6 +76,12 @@ How the hotkey and the capture work depends on your desktop:
 If you refused the capture permission by mistake on GNOME, run `flatpak permission-remove screenshot screenshot` (it resets that permission for every program) and try again. The information panel needs WebKitGTK (`libwebkit2gtk-4.1-0` on Debian and Ubuntu, installed with the `.deb`); without it, results open in your browser. On X11 desktops without modern tray icons, such as some XFCE setups, CentauriLens uses the classic system tray. If your desktop doesn't show tray icons, CentauriLens tells you when it starts; press `O` during a capture, or run `centaurilens --opciones`, to open the options. Some scripts need extra fonts to be displayed: `fonts-noto-core` and `fonts-noto-cjk` cover nearly all of them.
 
 The interface is currently in Spanish only.
+
+### Updates
+
+CentauriLens checks GitHub once a day and tells you when there is a new version. Click the notice, or choose *Buscar actualizaciones* in the icon's menu, and it downloads the new version, checks it against the SHA-256 published by GitHub, installs it and opens again. Nothing is installed until you accept, and your settings are kept. The `.deb` asks for your password, because it is installed for the whole system. The AppImage is replaced in place, so its file name stays the same.
+
+To stop the daily check, untick *Buscarlas cada día* in the same menu. Versions 1.3 and earlier don't have this feature: install a newer one by hand once.
 
 ## Use
 
@@ -123,6 +129,7 @@ Expect worse results with very small text, decorative fonts or busy backgrounds.
 - Text is recognised on your computer.
 - Translating sends only the recognised text to Google Translate.
 - Asking for information sends the selected image to Google Lens. The panel is a small web view with its own cookies, separate from your browser, so Google may show its consent notice the first time. Its data is in `%LOCALAPPDATA%\CentauriLens\WebView` (on Linux, `~/.config/CentauriLens/web` and `~/.cache/CentauriLens`).
+- The daily update check asks GitHub for the latest version. It sends nothing about you or your computer beyond what any web request does, and you can turn it off.
 - Captures are never kept on disk. On Wayland the desktop hands them over as a file, which is deleted as soon as it is read. The only things saved are the panel's data and your settings, which are in `%APPDATA%\CentauriLens\config.json` (on Linux, `~/.config/CentauriLens/config.json`).
 
 Search and translation use Google web endpoints that are not an official API, so they could change or limit requests at any time. This project is not affiliated with Google.
@@ -145,6 +152,8 @@ python installer/build.py
 
 On Linux, `dotnet run --project Linux` opens the app and `Linux/empaquetar.sh` creates the `.deb` and the AppImage. The Tesseract libraries in `Linux/nativas/` are built by `compilar.sh`, in the same folder.
 
+To try the updater without publishing a release, build with `-p:UpdateApi=http://127.0.0.1:8000/latest.json` and serve a file there with the same format as GitHub's [latest release API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Release files must keep their name endings (`-Setup.exe`, `-portable.zip`, `_amd64.deb` and `-x86_64.AppImage`), because the updater finds them that way.
+
 To see what the reader gets from an image, and its Spanish translation, without opening the app:
 
 ```
@@ -155,7 +164,7 @@ dotnet run --project Tests -- image.png
 |---|---|
 | `App/` | Tray icon, global hotkey and capture screen (WinForms) |
 | `Linux/` | The same for Linux (Avalonia, X11 and desktop portals), with its packaging |
-| `Core/` | Text recognition, paragraph grouping, translation and Google Lens |
+| `Core/` | Text recognition, paragraph grouping, translation, Google Lens and updates |
 | `Core/models/` | Recognition models |
 | `installer/` | Windows installer |
 | `Tests/` | Command-line tool for checking recognition |

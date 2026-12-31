@@ -103,9 +103,10 @@ static class Install
         {
             bool restored = true;
             foreach (var name in added)
-                try { File.Delete(Path.Combine(target, name)); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { restored = false; }
+                try { if (File.Exists(Path.Combine(target, name))) File.Delete(Path.Combine(target, name)); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { restored = false; }
             foreach (var name in moved)
                 try { File.Move(Path.Combine(backup, name), Path.Combine(target, name), true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { restored = false; }
+            if (restored) try { Directory.Delete(backup, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
             MessageBox.Show($"No se pudo actualizar: {e.Message}\n\n" + (restored ? "Se mantiene la versión que tenías." : $"Descarga CentauriLens otra vez desde {Updater.ReleasesPage}"),
                 "CentauriLens", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             if (restored) Open();
